@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,43 @@ def test_create_json_exclusive_removes_partial_file_on_sync_failure(
         create_json_exclusive(target, {"claim": True})
 
     assert not target.exists()
+
+
+def test_create_json_exclusive_does_not_publish_until_complete_temp_is_ready(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "claim.json"
+
+    def interrupt_publish(source: Path, destination: Path) -> None:
+        assert destination == target
+        assert not destination.exists()
+        assert json.loads(Path(source).read_text(encoding="utf-8")) == {"claim": True}
+        raise KeyboardInterrupt("stopped before publish")
+
+    monkeypatch.setattr("p2s_coord.atomic.os.link", interrupt_publish)
+    with pytest.raises(KeyboardInterrupt, match="stopped before publish"):
+        create_json_exclusive(target, {"claim": True})
+
+    assert not target.exists()
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_create_json_exclusive_concurrently_publishes_exactly_once(tmp_path: Path) -> None:
+    target = tmp_path / "claim.json"
+
+    def create(number: int) -> str:
+        try:
+            create_json_exclusive(target, {"number": number})
+        except FileExistsError:
+            return "exists"
+        return "created"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(create, (1, 2)))
+
+    assert sorted(results) == ["created", "exists"]
+    assert json.loads(target.read_text(encoding="utf-8"))["number"] in {1, 2}
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_exclusive_lock_reports_busy_and_cleans_up(tmp_path: Path) -> None:

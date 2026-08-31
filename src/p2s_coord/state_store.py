@@ -1,21 +1,35 @@
 """Bounded public index for active coordination work."""
 
 import json
+import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .atomic import atomic_write_json, exclusive_lock
 from .errors import ConfigError, ConflictError
+from .paths import normalize_repo_path
 
 ACTIVE_RECORD_LIMIT = 20
 ACTIVE_SUMMARY_LIMIT = 120
 _LIFECYCLES = {"active", "paused", "blocked", "handoff-pending", "archived"}
 _VERIFICATIONS = {"unverified", "partial", "complete", "accepted-no-change", "superseded"}
+_ARCHIVED_VERIFICATIONS = {"complete", "accepted-no-change", "superseded"}
+_NON_ARCHIVED_VERIFICATIONS = {"unverified", "partial", "complete"}
+
+
+def _default_case_insensitive() -> bool:
+    return os.name == "nt"
 
 
 class ActiveIndexStore:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, case_insensitive: bool | None = None) -> None:
         self.root = Path(root)
+        self.case_insensitive = (
+            _default_case_insensitive()
+            if case_insensitive is None
+            else case_insensitive
+        )
         self.runtime_dir = self.root / ".agent-coordination" / "runtime"
         self.path = self.runtime_dir / "active.json"
         self.lock_path = self.runtime_dir / "locks" / "active.lock"
@@ -30,7 +44,7 @@ class ActiveIndexStore:
         if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
             raise ConfigError("malformed active index: expected object with records list")
         records = payload["records"]
-        self._validate(records)
+        self._validate(records, persisted=True)
         return records
 
     def append(self, record: dict[str, Any]) -> None:
@@ -48,14 +62,15 @@ class ActiveIndexStore:
             self._write(records)
 
     def _write(self, records: list[dict[str, Any]]) -> None:
-        self._validate(records)
+        self._validate(records, persisted=False)
         atomic_write_json(self.path, {"records": records})
 
-    @staticmethod
-    def _validate(records: object) -> None:
+    def _validate(self, records: object, *, persisted: bool) -> None:
         if not isinstance(records, list):
             raise ConfigError("malformed active index: records must be a list")
         if len(records) > ACTIVE_RECORD_LIMIT:
+            if persisted:
+                raise ConfigError("malformed active index: more than 20 records")
             raise ConflictError("active index is limited to 20 records")
         seen: set[str] = set()
         for record in records:
@@ -68,22 +83,108 @@ class ActiveIndexStore:
                 raise ConfigError("malformed active index: duplicate Work-Key")
             seen.add(work_key)
             summary = record.get("summary")
-            if not isinstance(summary, str) or len(summary) > ACTIVE_SUMMARY_LIMIT:
-                raise ConfigError("malformed active index: summary exceeds 120 characters")
-            if record.get("lifecycle") not in _LIFECYCLES:
+            if (
+                not isinstance(summary, str)
+                or not summary.strip()
+                or len(summary) > ACTIVE_SUMMARY_LIMIT
+            ):
+                raise ConfigError(
+                    "malformed active index: summary must be 1-120 characters"
+                )
+            for field in ("owner", "baseHead"):
+                value = record.get(field)
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigError(
+                        f"malformed active index: {field} must be a nonempty string"
+                    )
+            lifecycle = record.get("lifecycle")
+            verification = record.get("verification")
+            if lifecycle not in _LIFECYCLES:
                 raise ConfigError("malformed active index: invalid lifecycle")
-            if record.get("verification") not in _VERIFICATIONS:
+            if verification not in _VERIFICATIONS:
                 raise ConfigError("malformed active index: invalid verification")
-            if not isinstance(record.get("scope"), list) or not all(
-                isinstance(path, str) and path for path in record["scope"]
-            ):
-                raise ConfigError("malformed active index: scope must contain paths")
-            for field in ("owner", "baseHead", "createdAt", "updatedAt", "expiresAt"):
-                if not isinstance(record.get(field), str):
-                    raise ConfigError(f"malformed active index: {field} must be a string")
+            allowed = (
+                _ARCHIVED_VERIFICATIONS
+                if lifecycle == "archived"
+                else _NON_ARCHIVED_VERIFICATIONS
+            )
+            if verification not in allowed:
+                raise ConfigError(
+                    "malformed active index: lifecycle and verification are not compatible"
+                )
+            self._validate_scope(record.get("scope"))
+            for field in ("claimedAt", "updatedAt", "expiresAt"):
+                self._validate_timestamp(record.get(field), field)
             counts = record.get("itemCounts")
-            if not isinstance(counts, dict) or not all(
-                isinstance(counts.get(key), int) and not isinstance(counts.get(key), bool)
-                for key in ("total", "complete")
+            if not isinstance(counts, dict):
+                raise ConfigError("malformed active index: itemCounts must be a mapping")
+            for key in ("total", "terminal", "complete"):
+                value = counts.get(key)
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise ConfigError(
+                        "malformed active index: itemCounts must be nonnegative integers"
+                    )
+            if not all(
+                isinstance(value, int)
+                and not isinstance(value, bool)
+                and value >= 0
+                for value in counts.values()
             ):
-                raise ConfigError("malformed active index: itemCounts are required")
+                raise ConfigError(
+                    "malformed active index: itemCounts must be nonnegative integers"
+                )
+            if (
+                counts["terminal"] > counts["total"]
+                or counts["complete"] > counts["total"]
+                or counts["complete"] > counts["terminal"]
+            ):
+                raise ConfigError(
+                    "malformed active index: itemCounts exceed total or terminal"
+                )
+
+    def _validate_scope(self, scope: object) -> None:
+        if not isinstance(scope, list) or not scope:
+            raise ConfigError("malformed active index: scope must be nonempty")
+        normalized_paths: list[str] = []
+        for path in scope:
+            if not isinstance(path, str) or not path.strip():
+                raise ConfigError(
+                    "malformed active index: scope must contain nonempty strings"
+                )
+            try:
+                normalized = normalize_repo_path(
+                    self.root, path, self.case_insensitive
+                )
+            except ConfigError as error:
+                raise ConfigError(
+                    f"malformed active index: unsafe scope path {path!r}"
+                ) from error
+            if normalized != path:
+                raise ConfigError(
+                    f"malformed active index: scope path is not normalized: {path!r}"
+                )
+            normalized_paths.append(normalized)
+        if len(set(normalized_paths)) != len(normalized_paths):
+            raise ConfigError("malformed active index: duplicate scope paths")
+
+    @staticmethod
+    def _validate_timestamp(value: object, field: str) -> None:
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(
+                f"malformed active index: {field} must be an aware ISO datetime"
+            )
+        if "T" not in value and " " not in value:
+            raise ConfigError(
+                f"malformed active index: {field} must be an aware ISO datetime"
+            )
+        candidate = value[:-1] + "+00:00" if value.endswith("Z") else value
+        try:
+            parsed = datetime.fromisoformat(candidate)
+        except ValueError as error:
+            raise ConfigError(
+                f"malformed active index: {field} must be an aware ISO datetime"
+            ) from error
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ConfigError(
+                f"malformed active index: {field} must be an aware ISO datetime"
+            )

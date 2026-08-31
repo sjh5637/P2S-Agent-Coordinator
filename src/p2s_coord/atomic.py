@@ -50,19 +50,36 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 
 
 def create_json_exclusive(path: Path, data: dict[str, Any]) -> None:
-    """Durably create JSON without ever replacing an existing file."""
+    """Durably publish complete JSON without ever exposing a partial target."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    created = False
+    descriptor, temporary_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    temporary_path = Path(temporary_name)
     try:
-        with path.open("x", encoding="utf-8", newline="\n") as target:
-            created = True
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
             target.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
             target.flush()
             os.fsync(target.fileno())
-    except BaseException:
-        if created:
-            path.unlink(missing_ok=True)
-        raise
+        os.link(temporary_path, path)
+        _fsync_directory(path.parent)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+
+
+def _fsync_directory(path: Path) -> None:
+    """Best-effort directory sync for platforms that support directory handles."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        try:
+            os.fsync(descriptor)
+        except OSError:
+            pass
+    finally:
+        os.close(descriptor)
 
 
 @contextmanager

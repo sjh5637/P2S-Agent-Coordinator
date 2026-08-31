@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import default_config, load_config
+from .errors import ConfigError
 from .markers import END_MARKER, START_MARKER, upsert_marker
 from .planning import FileMutation, MutationPlan
 
@@ -25,10 +26,16 @@ def _default_for_mode(mode: str) -> dict[str, Any]:
 
 
 def _routes() -> list[dict[str, Any]]:
+    index = ["development_guidelines/developer_guidelines_index.md"]
+    profiles = {
+        "ui": "targeted-change", "domain-logic": "contract-change",
+        "data-contract": "contract-change", "security-rule": "contract-change",
+        "documentation": "repository-policy",
+    }
     return [
-        {"match": "ui", "read": ["development_guidelines/developer_guidelines_index.md"], "verificationProfile": "targeted-change"},
-        {"match": "domain|data|security", "read": ["development_guidelines/developer_guidelines_index.md"], "verificationProfile": "contract-change"},
-        {"match": "documentation", "read": ["development_guidelines/developer_guidelines_index.md"], "verificationProfile": "repository-policy"},
+        {"changeType": change_type, "pathGlobs": ["**"], "read": index,
+         "verificationProfile": profile, "priority": 1, "updateWhen": "declared"}
+        for change_type, profile in profiles.items()
     ]
 
 
@@ -49,26 +56,35 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     replacement_reason = None
     try:
         config = load_config(config_path)
-    except Exception as error:  # Invalid or absent configurations are replaced in the plan.
+    except (ConfigError, OSError) as error:
         config = _default_for_mode(mode)
         replacement_reason = "missing" if not config_path.exists() else str(error)
-    if config_path.exists() or replacement_reason is not None:
-        mutations.append(FileMutation.capture(repo, ".agent-coordination/config.json", _config_text(config)))
 
     guidelines = "development_guidelines/developer_guidelines_index.md"
     guideline_path = repo / guidelines
     document_candidates = [guidelines] if guideline_path.is_file() else []
     route_preview = _routes() if document_candidates else []
-    if guideline_path.is_file() and replacement_reason is not None:
+    if mode == "adopt":
+        config["legacy"]["state"] = "transition"
+    elif mode == "new":
+        config["legacy"]["state"] = "p2s-active"
+    if "CLAUDE.md" in targets and not config.get("rootInstructionPaths"):
+        config["rootInstructionPaths"] = ["CLAUDE.md"]
+    if guideline_path.is_file():
         config["documentRoutes"] = route_preview
-        mutations[-1] = FileMutation.capture(repo, ".agent-coordination/config.json", _config_text(config))
+    mutations.append(FileMutation.capture(repo, ".agent-coordination/config.json", _config_text(config)))
 
     for relative_path, initial in (
         (".agent-coordination/.gitignore", _RUNTIME_GITIGNORE),
         (".agent-coordination/ledger.md", _LEDGER),
     ):
         path = repo / relative_path
-        if not path.exists():
+        if relative_path.endswith(".gitignore"):
+            existing = path.read_text(encoding="utf-8") if path.exists() else ""
+            lines = existing.splitlines()
+            merged = existing if "runtime/" in lines else existing + ("" if not existing or existing.endswith("\n") else "\n") + initial
+            mutations.append(FileMutation.capture(repo, relative_path, merged))
+        elif not path.exists():
             mutations.append(FileMutation.capture(repo, relative_path, initial))
 
     metadata = {

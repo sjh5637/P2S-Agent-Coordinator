@@ -27,3 +27,16 @@ def test_upsert_marker_appends_one_block_and_is_idempotent() -> None:
 def test_upsert_marker_rejects_malformed_or_duplicate_blocks(document: str) -> None:
     with pytest.raises(ValueError, match="malformed|duplicate"):
         upsert_marker(document, "replacement")
+
+
+def test_upsert_marker_preserves_crlf_outside_block() -> None:
+    document = "before\r\n" + START_MARKER + "\r\nold\r\n" + END_MARKER + "\r\nafter\r\n"
+
+    updated = upsert_marker(document, "new")
+
+    assert updated == "before\r\n" + START_MARKER + "\r\nnew\r\n" + END_MARKER + "\r\nafter\r\n"
+
+
+def test_upsert_marker_rejects_inline_marker_occurrences() -> None:
+    with pytest.raises(ValueError, match="malformed"):
+        upsert_marker(f"prefix {START_MARKER}\n", "new")

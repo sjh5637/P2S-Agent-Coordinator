@@ -52,6 +52,11 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         raise ConfigError("schemaVersion must be 1")
     if config.get("coordinationVersion") != "1.0.0":
         raise ConfigError("coordinationVersion must be 1.0.0")
+    legacy = config.get("legacy", {})
+    if not isinstance(legacy, dict) or legacy.get("state") not in {
+        "legacy-active", "transition", "p2s-active"
+    }:
+        raise ConfigError("legacy.state must be a supported state")
 
     root_instruction_paths = config.get("rootInstructionPaths", [])
     if not isinstance(root_instruction_paths, list):

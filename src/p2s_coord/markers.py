@@ -8,24 +8,33 @@ P2S_END_MARKER = END_MARKER
 
 def upsert_marker(document: str, content: str) -> str:
     """Replace the single managed block, or append it when absent."""
-    starts = document.count(START_MARKER)
-    ends = document.count(END_MARKER)
+    lines = document.splitlines(keepends=True)
+    marker_lines = [line.rstrip("\r\n") for line in lines]
+    starts = marker_lines.count(START_MARKER)
+    ends = marker_lines.count(END_MARKER)
+    if (START_MARKER in document and starts != document.count(START_MARKER)) or (
+        END_MARKER in document and ends != document.count(END_MARKER)
+    ):
+        raise ValueError("malformed P2S marker block")
     if starts != ends:
         raise ValueError("malformed P2S marker block")
     if starts > 1:
         raise ValueError("duplicate P2S marker blocks")
-    if starts and document.index(END_MARKER) < document.index(START_MARKER):
+    start_line = marker_lines.index(START_MARKER) if starts else -1
+    end_line = marker_lines.index(END_MARKER) if ends else -1
+    if starts and end_line < start_line:
         raise ValueError("malformed P2S marker block")
 
-    body = content.strip("\n")
-    block = f"{START_MARKER}\n{body}\n{END_MARKER}\n"
+    newline = "\r\n" if "\r\n" in document else "\n"
+    body = newline.join(content.strip("\r\n").replace("\r\n", "\n").replace("\r", "\n").split("\n"))
     if starts == 0:
+        block = f"{START_MARKER}{newline}{body}{newline}{END_MARKER}{newline}"
         if not document:
             return block
-        return document.rstrip("\n") + "\n\n" + block
+        return document + ("" if document.endswith(("\n", "\r")) else newline) + newline + block
 
-    start = document.index(START_MARKER)
-    end = document.index(END_MARKER, start) + len(END_MARKER)
-    before = document[:start]
-    after = document[end:].lstrip("\n")
-    return before.rstrip("\n") + ("\n\n" if before.strip() else "") + block + after
+    start = sum(len(line) for line in lines[:start_line])
+    end = sum(len(line) for line in lines[: end_line + 1])
+    end_suffix = lines[end_line][len(END_MARKER) :]
+    block = f"{START_MARKER}{newline}{body}{newline}{END_MARKER}{end_suffix}"
+    return document[:start] + block + document[end:]

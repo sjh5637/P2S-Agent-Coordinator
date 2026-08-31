@@ -65,7 +65,7 @@ class ClaimService:
                 "paths": paths,
                 "summary": request.summary,
                 "baseHead": base_head,
-                "createdAt": now,
+                "claimedAt": now,
                 "updatedAt": now,
                 "expiresAt": expires_at,
             }
@@ -87,10 +87,7 @@ class ClaimService:
         path = self._claim_path(work_key)
         if not path.exists():
             return False
-        try:
-            claim = self._read_claim_path(path)
-        except ConfigError:
-            return False
+        claim = self._read_claim_path(path)
         return claim.get("workKey") == work_key
 
     def public_metadata(self, work_key: str) -> dict[str, Any] | None:
@@ -277,14 +274,57 @@ class ClaimService:
             raise ConflictError(f"claim not found: {work_key}")
         return claim
 
-    @staticmethod
-    def _read_claim_path(path: Path) -> dict[str, Any]:
+    def _read_claim_path(self, path: Path) -> dict[str, Any]:
         try:
             claim = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise ConfigError(f"malformed claim file: {error}") from error
-        if not isinstance(claim, dict) or not isinstance(claim.get("paths"), list):
-            raise ConfigError("malformed claim file")
+        if not isinstance(claim, dict):
+            raise ConfigError("malformed claim file: expected an object")
+        for field in ("workKey", "owner", "ownerToken"):
+            value = claim.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ConfigError(
+                    f"malformed claim file: {field} must be a nonempty string"
+                )
+        for field in ("summary", "baseHead"):
+            if not isinstance(claim.get(field), str):
+                raise ConfigError(f"malformed claim file: {field} must be a string")
+        raw_paths = claim.get("paths")
+        if not isinstance(raw_paths, list) or not raw_paths:
+            raise ConfigError("malformed claim file: paths must be a nonempty list")
+        normalized_paths: list[str] = []
+        for raw_path in raw_paths:
+            if not isinstance(raw_path, str) or not raw_path.strip():
+                raise ConfigError(
+                    "malformed claim file: paths must contain nonempty strings"
+                )
+            try:
+                normalized = normalize_repo_path(
+                    self.root, raw_path, self.case_insensitive
+                )
+            except ConfigError as error:
+                raise ConfigError(
+                    f"malformed claim file: unsafe path {raw_path!r}"
+                ) from error
+            if normalized != raw_path:
+                raise ConfigError(
+                    f"malformed claim file: path is not normalized: {raw_path!r}"
+                )
+            normalized_paths.append(normalized)
+        if len(set(normalized_paths)) != len(normalized_paths):
+            raise ConfigError("malformed claim file: duplicate paths")
+        for field in ("claimedAt", "expiresAt"):
+            self._validate_iso_timestamp(claim.get(field), field, malformed=True)
+        if "updatedAt" in claim:
+            self._validate_iso_timestamp(
+                claim["updatedAt"], "updatedAt", malformed=True
+            )
+        for field in ("previousOwner", "reason"):
+            if field in claim and not isinstance(claim[field], str):
+                raise ConfigError(f"malformed claim file: {field} must be a string")
+        if path != self._claim_path(claim["workKey"]):
+            raise ConfigError("malformed claim file: Work-Key does not match filename")
         return claim
 
     def _claim_path(self, work_key: str) -> Path:
@@ -313,9 +353,20 @@ class ClaimService:
     def _timestamp(value: str | datetime, name: str) -> str:
         if isinstance(value, datetime):
             return value.isoformat().replace("+00:00", "Z")
-        if not isinstance(value, str) or not value.strip():
-            raise ConfigError(f"{name} must be a timestamp")
+        ClaimService._validate_iso_timestamp(value, name)
         return value
+
+    @staticmethod
+    def _validate_iso_timestamp(
+        value: object, name: str, *, malformed: bool = False
+    ) -> None:
+        prefix = "malformed claim file: " if malformed else ""
+        if not isinstance(value, str) or not value.strip():
+            raise ConfigError(f"{prefix}{name} must be an ISO datetime")
+        try:
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as error:
+            raise ConfigError(f"{prefix}{name} must be an ISO datetime") from error
 
     @staticmethod
     def _active_record(claim: dict[str, Any]) -> dict[str, Any]:
@@ -326,7 +377,7 @@ class ClaimService:
             "owner": claim["owner"],
             "scope": list(claim["paths"]),
             "baseHead": claim["baseHead"],
-            "createdAt": claim["createdAt"],
+            "createdAt": claim["claimedAt"],
             "updatedAt": claim["updatedAt"],
             "expiresAt": claim["expiresAt"],
             "summary": claim["summary"][:120],

@@ -16,12 +16,41 @@ def request(key: str = "WK-1", paths: tuple[str, ...] = ("src/feature",), summar
     return ClaimRequest(key, "agent-a", paths, summary, "abc123", NOW, EXPIRES)
 
 
+def private_claim(**changes: object) -> dict[str, object]:
+    claim: dict[str, object] = {
+        "workKey": "WK-bad",
+        "owner": "agent-a",
+        "ownerToken": "owner-secret",
+        "paths": ["src/feature"],
+        "summary": "feature",
+        "baseHead": "abc123",
+        "claimedAt": NOW,
+        "updatedAt": NOW,
+        "expiresAt": EXPIRES,
+    }
+    claim.update(changes)
+    return claim
+
+
+def write_private_claim(service: ClaimService, claim: dict[str, object]) -> None:
+    path = service._claim_path("WK-bad")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(claim), encoding="utf-8")
+
+
 def test_claim_normalizes_slashes_and_case_and_blocks_descendants(tmp_path: Path) -> None:
     service = ClaimService(tmp_path, case_insensitive=True)
     created = service.claim(request(paths=(r"Src\Feature",)))
     assert created["paths"] == ["src/feature"]
     with pytest.raises(ConflictError, match="overlap"):
         service.claim(request("WK-2", ("src/feature/deep/file.py",)))
+
+
+def test_claim_records_valid_iso_claimed_at(tmp_path: Path) -> None:
+    created = ClaimService(tmp_path).claim(request())
+
+    assert created["claimedAt"] == NOW
+    assert "createdAt" not in created
 
 
 def test_claim_allows_nonoverlapping_siblings(tmp_path: Path) -> None:
@@ -164,3 +193,54 @@ def test_release_restores_claim_when_index_write_fails(
         service.release("WK-1", claim["ownerToken"])
     assert service.has_claim("WK-1")
     assert service._load_claim("WK-1") == original
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        private_claim(workKey=None),
+        private_claim(owner=""),
+        private_claim(ownerToken=""),
+        private_claim(paths=[123]),
+        private_claim(paths=["../escape"]),
+        private_claim(baseHead=123),
+        private_claim(claimedAt="not-a-date"),
+        private_claim(expiresAt="not-a-date"),
+        private_claim(previousOwner=123),
+        private_claim(reason=None),
+    ],
+)
+def test_has_claim_rejects_malformed_private_claim_fields(
+    tmp_path: Path, claim: dict[str, object]
+) -> None:
+    service = ClaimService(tmp_path)
+    write_private_claim(service, claim)
+
+    with pytest.raises(ConfigError, match="malformed claim file"):
+        service.has_claim("WK-bad")
+
+
+def test_claim_overlap_scan_rejects_malformed_private_claim_without_raw_error(
+    tmp_path: Path,
+) -> None:
+    service = ClaimService(tmp_path)
+    write_private_claim(service, private_claim(paths=[None]))
+
+    with pytest.raises(ConfigError, match="malformed claim file"):
+        service.claim(request())
+
+
+@pytest.mark.parametrize("method", ["public_metadata", "validate_owner_token", "release"])
+def test_claim_reading_methods_share_malformed_claim_validation(
+    tmp_path: Path, method: str
+) -> None:
+    service = ClaimService(tmp_path)
+    write_private_claim(service, private_claim(expiresAt=[]))
+
+    with pytest.raises(ConfigError, match="malformed claim file"):
+        if method == "public_metadata":
+            service.public_metadata("WK-bad")
+        elif method == "validate_owner_token":
+            service.validate_owner_token("WK-bad", "owner-secret")
+        else:
+            service.release("WK-bad", "owner-secret")

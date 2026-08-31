@@ -5,8 +5,8 @@ from .errors import ConfigError
 
 def normalize_repo_path(root: Path, raw: str, case_insensitive: bool) -> str:
     """Return a normalized repository-relative path, rejecting escapes."""
-    raw_path = Path(raw)
     windows_path = PureWindowsPath(raw)
+    raw_path = Path(raw.replace("\\", "/"))
     if raw_path.is_absolute() or windows_path.drive or windows_path.root:
         raise ConfigError(f"path outside repository: {raw}")
 
@@ -23,7 +23,11 @@ def normalize_repo_path(root: Path, raw: str, case_insensitive: bool) -> str:
 
 def paths_overlap(left: str, right: str) -> bool:
     """Return whether paths are equal or one is a directory ancestor of the other."""
-    left_parts = tuple(part for part in left.strip("/").split("/") if part)
-    right_parts = tuple(part for part in right.strip("/").split("/") if part)
+    left_parts = tuple(
+        part for part in left.strip("/").split("/") if part not in ("", ".")
+    )
+    right_parts = tuple(
+        part for part in right.strip("/").split("/") if part not in ("", ".")
+    )
     shared_length = min(len(left_parts), len(right_parts))
     return left_parts[:shared_length] == right_parts[:shared_length]

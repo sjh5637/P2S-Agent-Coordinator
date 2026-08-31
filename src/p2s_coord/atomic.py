@@ -13,7 +13,9 @@ def atomic_write_text(path: Path, text: str) -> None:
     )
     temporary_path = Path(temporary_name)
     try:
-        with os.fdopen(file_descriptor, "w", encoding="utf-8") as temporary_file:
+        with os.fdopen(
+            file_descriptor, "w", encoding="utf-8", newline="\n"
+        ) as temporary_file:
             temporary_file.write(text)
             temporary_file.flush()
             os.fsync(temporary_file.fileno())

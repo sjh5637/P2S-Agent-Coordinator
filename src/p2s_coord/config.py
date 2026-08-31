@@ -39,10 +39,12 @@ def _validate_relative_paths(paths: list[str]) -> None:
         windows_path = PureWindowsPath(path) if isinstance(path, str) else None
         if (
             not isinstance(path, str)
+            or not path.strip()
             or Path(path).is_absolute()
             or windows_path.root
             or windows_path.drive
             or ".." in Path(path).parts
+            or ".." in windows_path.parts
         ):
             raise ConfigError("Paths must be repository-relative")
 
@@ -72,10 +74,23 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     for route in routes:
         if not isinstance(route, dict):
             raise ConfigError("documentRoutes entries must be objects")
-        read_paths = route.get("read", [])
-        if not isinstance(read_paths, list):
-            raise ConfigError("document route read paths must be a list")
+        change_type = route.get("changeType")
+        if not isinstance(change_type, str) or not change_type.strip():
+            raise ConfigError("document route changeType must be a nonempty string")
+        path_globs = route.get("pathGlobs")
+        if not isinstance(path_globs, list) or not path_globs:
+            raise ConfigError("document route pathGlobs must be a nonempty list")
+        _validate_relative_paths(path_globs)
+        read_paths = route.get("read")
+        if not isinstance(read_paths, list) or not read_paths:
+            raise ConfigError("document route read paths must be a nonempty list")
         _validate_relative_paths(read_paths)
+        priority = route.get("priority")
+        if isinstance(priority, bool) or not isinstance(priority, int):
+            raise ConfigError("document route priority must be an integer")
+        update_when = route.get("updateWhen")
+        if not isinstance(update_when, str) or not update_when.strip():
+            raise ConfigError("document route updateWhen must be a nonempty string")
         profile = route.get("verificationProfile")
         if profile not in profiles:
             raise ConfigError("document route verificationProfile must exist in verificationProfiles")

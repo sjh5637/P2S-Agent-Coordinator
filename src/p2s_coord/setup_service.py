@@ -10,7 +10,6 @@ from .markers import END_MARKER, START_MARKER, upsert_marker
 from .planning import FileMutation, MutationPlan
 
 
-_ROOT_BLOCK = "P2S coordination instructions are managed by .agent-coordination."
 _LEDGER = "# P2S Coordination Ledger\n\n| Timestamp | Event | Details |\n| --- | --- | --- |\n"
 _RUNTIME_GITIGNORE = "runtime/\n"
 
@@ -39,6 +38,45 @@ def _routes() -> list[dict[str, Any]]:
     ]
 
 
+def _root_block(repo: Path, mode: str) -> str:
+    state = "transition" if mode == "adopt" else "p2s-active"
+    return (
+        "P2S coordination instructions are managed by .agent-coordination.\n"
+        f"P2S mode: {state}.\n"
+        f"Before work, run `p2s-coord context --path {repo.resolve()}`.\n"
+        "The implementer must hand off completed or paused work with `p2s-coord handoff`.\n"
+        "Claude must consume the handoff with `p2s-coord consume` and finalize it with "
+        "`p2s-coord finalize`."
+    )
+
+
+def _read_text_exact(path: Path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def _route_identity(route: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        route["changeType"],
+        tuple(route["pathGlobs"]),
+        tuple(route["read"]),
+        route["priority"],
+        route["updateWhen"],
+        route["verificationProfile"],
+    )
+
+
+def _has_ledger_schema(data: bytes) -> bool:
+    text = data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return all(
+        required in text
+        for required in (
+            "# P2S Coordination Ledger",
+            "| Timestamp | Event | Details |",
+            "| --- | --- | --- |",
+        )
+    )
+
+
 def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     """Build a setup plan without modifying *repo*."""
     if mode not in {"new", "adopt", "repair"}:
@@ -49,8 +87,10 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     mutations: list[FileMutation] = []
     for relative_path in targets:
         path = repo / relative_path
-        original = path.read_text(encoding="utf-8") if path.exists() else ""
-        mutations.append(FileMutation.capture(repo, relative_path, upsert_marker(original, _ROOT_BLOCK)))
+        original = _read_text_exact(path) if path.exists() else ""
+        mutations.append(
+            FileMutation.capture(repo, relative_path, upsert_marker(original, _root_block(repo, mode)))
+        )
 
     config_path = repo / ".agent-coordination" / "config.json"
     replacement_reason = None
@@ -68,10 +108,16 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
         config["legacy"]["state"] = "transition"
     elif mode == "new":
         config["legacy"]["state"] = "p2s-active"
-    if "CLAUDE.md" in targets and not config.get("rootInstructionPaths"):
-        config["rootInstructionPaths"] = ["CLAUDE.md"]
+    if not config.get("rootInstructionPaths"):
+        config["rootInstructionPaths"] = list(targets)
     if guideline_path.is_file():
-        config["documentRoutes"] = route_preview
+        routes = config["documentRoutes"]
+        identities = {_route_identity(route) for route in routes}
+        for candidate in route_preview:
+            identity = _route_identity(candidate)
+            if identity not in identities:
+                routes.append(candidate)
+                identities.add(identity)
     mutations.append(FileMutation.capture(repo, ".agent-coordination/config.json", _config_text(config)))
 
     for relative_path, initial in (
@@ -80,12 +126,19 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     ):
         path = repo / relative_path
         if relative_path.endswith(".gitignore"):
-            existing = path.read_text(encoding="utf-8") if path.exists() else ""
+            existing = _read_text_exact(path) if path.exists() else ""
             lines = existing.splitlines()
             merged = existing if "runtime/" in lines else existing + ("" if not existing or existing.endswith("\n") else "\n") + initial
             mutations.append(FileMutation.capture(repo, relative_path, merged))
         elif not path.exists():
             mutations.append(FileMutation.capture(repo, relative_path, initial))
+
+    unresolved: list[str] = []
+    if not root_paths:
+        unresolved.append("missing root instructions: no AGENTS.md or CLAUDE.md detected")
+    ledger_path = repo / ".agent-coordination" / "ledger.md"
+    if ledger_path.exists() and not _has_ledger_schema(ledger_path.read_bytes()):
+        unresolved.append("invalid ledger: required P2S ledger header/table missing")
 
     metadata = {
         "mode": mode,
@@ -95,7 +148,7 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
         "documentRoutePreview": route_preview,
         "verificationProfileCandidates": ["targeted-change", "contract-change", "repository-policy"],
         "markerPreview": f"{START_MARKER} ... {END_MARKER}",
-        "unresolved": [],
+        "unresolved": unresolved,
         "configReplacementReason": replacement_reason,
     }
     return MutationPlan.create(repo, tuple(mutations), metadata)

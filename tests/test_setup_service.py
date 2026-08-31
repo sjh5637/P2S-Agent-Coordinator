@@ -62,8 +62,17 @@ def test_repair_plan_preserves_valid_config_and_invalid_config_reason(tmp_path: 
     assert replaced.metadata["configReplacementReason"]
 
 
-@pytest.mark.parametrize(("mode", "state"), [("adopt", "transition"), ("new", "p2s-active"), ("repair", "p2s-active")])
-def test_valid_config_applies_mode_and_sets_empty_claude_root_instruction_path(tmp_path: Path, mode: str, state: str) -> None:
+@pytest.mark.parametrize(
+    ("mode", "state", "root_paths"),
+    [
+        ("adopt", "transition", ["CLAUDE.md"]),
+        ("new", "p2s-active", ["AGENTS.md", "CLAUDE.md"]),
+        ("repair", "p2s-active", ["CLAUDE.md"]),
+    ],
+)
+def test_valid_config_applies_mode_and_sets_empty_managed_root_instruction_paths(
+    tmp_path: Path, mode: str, state: str, root_paths: list[str]
+) -> None:
     claude = tmp_path / "CLAUDE.md"
     claude.write_text("existing\n", encoding="utf-8")
     config_path = tmp_path / ".agent-coordination" / "config.json"
@@ -75,7 +84,7 @@ def test_valid_config_applies_mode_and_sets_empty_claude_root_instruction_path(t
     actual = json.loads(config_path.read_text(encoding="utf-8"))
 
     assert actual["legacy"]["state"] == state
-    assert actual["rootInstructionPaths"] == ["CLAUDE.md"]
+    assert actual["rootInstructionPaths"] == root_paths
 
 
 def test_guideline_routes_and_gitignore_merge_preserve_existing_files(tmp_path: Path) -> None:

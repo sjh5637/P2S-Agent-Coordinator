@@ -42,7 +42,8 @@ def _safe_path(repo: Path, raw_path: str) -> tuple[str, str]:
     except ValueError as error:
         raise ValueError("mutation paths must be repository-relative") from error
     relative = "/".join(parts)
-    return relative, relative.casefold()
+    resolved_relative = target.relative_to(root).as_posix()
+    return relative, resolved_relative.casefold()
 
 
 def _freeze(value: Any) -> Any:
@@ -137,6 +138,7 @@ class MutationPlan:
             "mutations": [
                 {
                     "path": item.relative_path,
+                    "existed": item.existed,
                     "before": item.before_hash,
                     "after": item.after_hash,
                 }
@@ -151,15 +153,33 @@ class MutationPlan:
 
 def apply_plan(plan: MutationPlan) -> None:
     """Apply only when every target is unchanged from plan creation."""
+    def checked_target(mutation: PlannedMutation) -> Path:
+        try:
+            _, comparison_key = _safe_path(plan.repo, mutation.relative_path)
+        except ValueError as error:
+            raise PlanChangedError(
+                f"{mutation.relative_path} changed after planning"
+            ) from error
+        if comparison_key != mutation.comparison_key:
+            raise PlanChangedError(f"{mutation.relative_path} changed after planning")
+        return plan.repo / mutation.relative_path
+
     for mutation in plan.mutations:
-        target = plan.repo / mutation.relative_path
+        target = checked_target(mutation)
         current = target.read_bytes() if target.exists() else b""
         if target.exists() != mutation.existed or _digest(current) != mutation.before_hash:
             raise PlanChangedError(f"{mutation.relative_path} changed after planning")
+    absent_parents: set[Path] = set()
+    for mutation in plan.mutations:
+        parent = (plan.repo / mutation.relative_path).parent
+        while parent != plan.repo and not parent.exists():
+            absent_parents.add(parent)
+            parent = parent.parent
     written: list[PlannedMutation] = []
     try:
         for mutation in plan.mutations:
-            atomic_write_text(plan.repo / mutation.relative_path, mutation.after_text)
+            target = checked_target(mutation)
+            atomic_write_text(target, mutation.after_text)
             written.append(mutation)
     except Exception:
         try:
@@ -169,6 +189,11 @@ def apply_plan(plan: MutationPlan) -> None:
                     atomic_write_bytes(target, mutation.before_bytes)
                 else:
                     target.unlink(missing_ok=True)
+            for parent in sorted(absent_parents, key=lambda path: len(path.parts), reverse=True):
+                try:
+                    parent.rmdir()
+                except OSError:
+                    pass
         except Exception as rollback_error:
             raise RuntimeError("rollback failed after plan write failure") from rollback_error
         raise

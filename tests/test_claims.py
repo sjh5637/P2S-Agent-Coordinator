@@ -1,0 +1,166 @@
+import json
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from p2s_coord.claims import ClaimRequest, ClaimService
+from p2s_coord.errors import ConfigError, ConflictError
+
+
+NOW = "2026-09-01T00:00:00Z"
+EXPIRES = "2026-09-01T02:00:00Z"
+
+
+def request(key: str = "WK-1", paths: tuple[str, ...] = ("src/feature",), summary: str = "feature") -> ClaimRequest:
+    return ClaimRequest(key, "agent-a", paths, summary, "abc123", NOW, EXPIRES)
+
+
+def test_claim_normalizes_slashes_and_case_and_blocks_descendants(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path, case_insensitive=True)
+    created = service.claim(request(paths=(r"Src\Feature",)))
+    assert created["paths"] == ["src/feature"]
+    with pytest.raises(ConflictError, match="overlap"):
+        service.claim(request("WK-2", ("src/feature/deep/file.py",)))
+
+
+def test_claim_allows_nonoverlapping_siblings(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    service.claim(request(paths=("src/first",)))
+    service.claim(request("WK-2", ("src/second",)))
+    assert service.has_claim("WK-2")
+
+
+@pytest.mark.parametrize("paths", [(), ("",), ("src/a", "src/a"), ("../escape",)])
+def test_claim_rejects_empty_duplicate_or_unsafe_paths(tmp_path: Path, paths: tuple[str, ...]) -> None:
+    with pytest.raises(ConfigError):
+        ClaimService(tmp_path).claim(request(paths=paths))
+
+
+def test_claim_rejects_exact_work_key_and_twenty_first_claim(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    service.claim(request(paths=("src/zero",)))
+    with pytest.raises(ConflictError, match="Work-Key"):
+        service.claim(request(paths=("src/other",)))
+    for number in range(1, 20):
+        service.claim(request(f"WK-{number + 1}", (f"src/{number}",)))
+    with pytest.raises(ConflictError, match="20"):
+        service.claim(request("WK-21", ("src/21",)))
+
+
+def test_has_claim_is_exact_and_public_metadata_redacts_token(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    private = service.claim(request())
+    assert service.has_claim("WK-1")
+    assert not service.has_claim("wk-1")
+    assert "ownerToken" not in service.public_metadata("WK-1")
+    assert service.validate_owner_token("WK-1", private["ownerToken"])
+    assert not service.validate_owner_token("WK-1", "wrong")
+
+
+def test_wrong_token_cannot_renew_or_release(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    service.claim(request())
+    with pytest.raises(ConflictError, match="token"):
+        service.renew("WK-1", "wrong", "2026-09-01T03:00:00Z", NOW)
+    with pytest.raises(ConflictError, match="token"):
+        service.release("WK-1", "wrong")
+    assert service.has_claim("WK-1")
+
+
+def test_renew_updates_claim_and_active_index(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    renewed = service.renew("WK-1", claim["ownerToken"], "2026-09-01T03:00:00Z", "2026-09-01T00:30:00Z")
+    assert renewed["expiresAt"] == "2026-09-01T03:00:00Z"
+    active = service.active_index.load()[0]
+    assert active["expiresAt"] == "2026-09-01T03:00:00Z"
+    assert active["updatedAt"] == "2026-09-01T00:30:00Z"
+
+
+def test_release_removes_claim_and_active_record(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    service.release("WK-1", claim["ownerToken"])
+    assert not service.has_claim("WK-1")
+    assert service.active_index.load() == []
+
+
+def test_stale_claim_remains_and_blocks_overlap_until_released(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    service.claim(replace(request(), expires_at="2020-01-01T00:00:00Z"))
+    with pytest.raises(ConflictError, match="overlap"):
+        service.claim(request("WK-2", ("src/feature/file.py",)))
+
+
+def test_release_to_handoff_keeps_discoverable_record(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    service.release_to_handoff("WK-1", claim["ownerToken"], NOW)
+    assert not service.has_claim("WK-1")
+    assert service.active_index.load()[0]["lifecycle"] == "handoff-pending"
+
+
+def test_retain_for_handoff_only_allows_blocked_or_paused(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    with pytest.raises(ConfigError, match="blocked or paused"):
+        service.retain_for_handoff("WK-1", claim["ownerToken"], "active", NOW)
+    service.retain_for_handoff("WK-1", claim["ownerToken"], "blocked", NOW)
+    assert service.has_claim("WK-1")
+    assert service.active_index.load()[0]["lifecycle"] == "blocked"
+
+
+def test_takeover_updates_claim_and_index_and_records_audit_metadata(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    old = service.claim(request())
+    new = service.takeover("WK-1", "agent-b", "owner unavailable", NOW, "2026-09-01T04:00:00Z")
+    assert new["owner"] == "agent-b"
+    assert new["ownerToken"] != old["ownerToken"]
+    assert new["previousOwner"] == "agent-a"
+    assert new["reason"] == "owner unavailable"
+    active = service.active_index.load()[0]
+    assert active["owner"] == "agent-b"
+    assert active["expiresAt"] == "2026-09-01T04:00:00Z"
+    with pytest.raises(ConfigError, match="reason"):
+        service.takeover("WK-1", "agent-c", "  ", NOW, EXPIRES)
+
+
+def test_summary_is_truncated_in_active_index_only(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    long_summary = "x" * 140
+    claim = service.claim(request(summary=long_summary))
+    assert claim["summary"] == long_summary
+    assert service.active_index.load()[0]["summary"] == "x" * 120
+
+
+def test_claim_rolls_back_private_file_when_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+
+    def fail_replace(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        raise OSError("index failed")
+
+    monkeypatch.setattr(service.active_index, "replace", fail_replace)
+    with pytest.raises(OSError, match="index failed"):
+        service.claim(request())
+    assert not service.has_claim("WK-1")
+    assert not list(service.claims_dir.glob("*.json"))
+
+
+def test_release_restores_claim_when_index_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    original = json.loads(next(service.claims_dir.glob("*.json")).read_text(encoding="utf-8"))
+
+    def fail_replace(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        raise OSError("index failed")
+
+    monkeypatch.setattr(service.active_index, "replace", fail_replace)
+    with pytest.raises(OSError, match="index failed"):
+        service.release("WK-1", claim["ownerToken"])
+    assert service.has_claim("WK-1")
+    assert service._load_claim("WK-1") == original

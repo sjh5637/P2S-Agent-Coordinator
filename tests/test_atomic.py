@@ -3,7 +3,13 @@ from pathlib import Path
 
 import pytest
 
-from p2s_coord.atomic import atomic_write_json, atomic_write_text
+from p2s_coord.atomic import (
+    atomic_write_json,
+    atomic_write_text,
+    create_json_exclusive,
+    exclusive_lock,
+)
+from p2s_coord.errors import ConflictError
 
 
 def test_atomic_write_json_replaces_existing_file_without_temp_files(tmp_path: Path) -> None:
@@ -50,3 +56,46 @@ def test_atomic_write_text_cleans_temp_file_when_replace_fails(
 
     assert target.read_text(encoding="utf-8") == "original"
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_create_json_exclusive_uses_utf8_lf_and_refuses_overwrite(tmp_path: Path) -> None:
+    target = tmp_path / "claim.json"
+    create_json_exclusive(target, {"summary": "unicode", "lines": "a\nb"})
+
+    assert target.read_bytes().endswith(b"\n")
+    assert b"\r\n" not in target.read_bytes()
+    with pytest.raises(FileExistsError):
+        create_json_exclusive(target, {"replacement": True})
+
+
+def test_create_json_exclusive_removes_partial_file_on_sync_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "claim.json"
+
+    def fail_sync(descriptor: int) -> None:
+        raise OSError("sync failed")
+
+    monkeypatch.setattr("p2s_coord.atomic.os.fsync", fail_sync)
+    with pytest.raises(OSError, match="sync failed"):
+        create_json_exclusive(target, {"claim": True})
+
+    assert not target.exists()
+
+
+def test_exclusive_lock_reports_busy_and_cleans_up(tmp_path: Path) -> None:
+    lock = tmp_path / "locks" / "active.lock"
+    with exclusive_lock(lock):
+        assert lock.exists()
+        with pytest.raises(ConflictError, match="state lock is busy"):
+            with exclusive_lock(lock):
+                pass
+    assert not lock.exists()
+
+
+def test_exclusive_lock_cleans_up_after_body_error(tmp_path: Path) -> None:
+    lock = tmp_path / "active.lock"
+    with pytest.raises(RuntimeError, match="boom"):
+        with exclusive_lock(lock):
+            raise RuntimeError("boom")
+    assert not lock.exists()

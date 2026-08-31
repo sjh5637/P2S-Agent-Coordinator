@@ -1,8 +1,11 @@
 import json
 import os
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+from .errors import ConflictError
 
 
 def atomic_write_text(path: Path, text: str) -> None:
@@ -44,3 +47,34 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
 def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
     """Atomically write consistently formatted UTF-8 JSON."""
     atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def create_json_exclusive(path: Path, data: dict[str, Any]) -> None:
+    """Durably create JSON without ever replacing an existing file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    created = False
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as target:
+            created = True
+            target.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+            target.flush()
+            os.fsync(target.fileno())
+    except BaseException:
+        if created:
+            path.unlink(missing_ok=True)
+        raise
+
+
+@contextmanager
+def exclusive_lock(path: Path) -> Iterator[None]:
+    """Hold a process-level lock represented by an exclusively created file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as error:
+        raise ConflictError("state lock is busy") from error
+    try:
+        os.close(descriptor)
+        yield
+    finally:
+        path.unlink(missing_ok=True)

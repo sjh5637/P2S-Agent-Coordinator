@@ -214,6 +214,49 @@ def test_new_mode_merges_managed_roots_into_custom_root_instruction_paths(
     ]
 
 
+@pytest.mark.parametrize("field", ["rootInstructionPaths", "documentRoutes"])
+@pytest.mark.parametrize("invalid_value", [None, "wrong-type"])
+def test_setup_replaces_config_with_missing_or_wrong_collection_without_key_error(
+    tmp_path: Path, field: str, invalid_value: object
+) -> None:
+    config_path = tmp_path / ".agent-coordination" / "config.json"
+    config_path.parent.mkdir()
+    config = default_config()
+    if invalid_value is None:
+        config.pop(field)
+    else:
+        config[field] = invalid_value
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    plan = build_setup_plan(tmp_path, "repair")
+    replacement = next(
+        item.after_text
+        for item in plan.mutations
+        if item.relative_path == ".agent-coordination/config.json"
+    )
+
+    assert field in plan.metadata["configReplacementReason"]
+    assert isinstance(json.loads(replacement)[field], list)
+
+
+def test_setup_revalidates_generated_config_before_planning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    index = tmp_path / "development_guidelines" / "developer_guidelines_index.md"
+    index.parent.mkdir()
+    index.write_text("# index\n", encoding="utf-8")
+    from p2s_coord import setup_service
+
+    monkeypatch.setattr(
+        setup_service,
+        "_routes",
+        lambda: [{"match": "obsolete", "read": [index.relative_to(tmp_path).as_posix()]}],
+    )
+
+    with pytest.raises(ConfigError, match="changeType"):
+        build_setup_plan(tmp_path, "new")
+
+
 def test_setup_preserves_custom_routes_and_semantically_appends_missing_candidates(
     tmp_path: Path,
 ) -> None:

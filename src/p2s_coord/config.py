@@ -60,15 +60,20 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     }:
         raise ConfigError("legacy.state must be a supported state")
 
-    root_instruction_paths = config.get("rootInstructionPaths", [])
+    root_instruction_paths = config.get("rootInstructionPaths")
     if not isinstance(root_instruction_paths, list):
         raise ConfigError("rootInstructionPaths must be a list")
     _validate_relative_paths(root_instruction_paths)
 
-    profiles = config.get("verificationProfiles", {})
+    profiles = config.get("verificationProfiles")
     if not isinstance(profiles, dict):
         raise ConfigError("verificationProfiles must be an object")
-    routes = config.get("documentRoutes", [])
+    required_profiles = {
+        "read-only", "targeted-change", "contract-change", "repository-policy"
+    }
+    if not required_profiles.issubset(profiles):
+        raise ConfigError("verificationProfiles must include all built-in profiles")
+    routes = config.get("documentRoutes")
     if not isinstance(routes, list):
         raise ConfigError("documentRoutes must be a list")
     for route in routes:

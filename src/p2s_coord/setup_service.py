@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import default_config, load_config
+from .config import default_config, load_config, validate_config
 from .errors import ConfigError
 from .markers import END_MARKER, START_MARKER, upsert_marker
 from .planning import FileMutation, MutationPlan
@@ -106,12 +106,17 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     )
     if guideline_path.is_file():
         routes = config["documentRoutes"]
-        identities = {_route_identity(route) for route in routes}
-        for candidate in route_preview:
-            identity = _route_identity(candidate)
+        routes.extend(route_preview)
+        validate_config(config)
+        unique_routes: list[dict[str, Any]] = []
+        identities: set[tuple[Any, ...]] = set()
+        for route in routes:
+            identity = _route_identity(route)
             if identity not in identities:
-                routes.append(candidate)
+                unique_routes.append(route)
                 identities.add(identity)
+        config["documentRoutes"] = unique_routes
+    validate_config(config)
     for relative_path in targets:
         path = repo / relative_path
         original = _read_text_exact(path) if path.exists() else ""

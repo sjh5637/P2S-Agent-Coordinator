@@ -67,6 +67,38 @@ def test_validate_config_rejects_non_mapping_output_budget() -> None:
         load_config_data(config)
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("rootInstructionPaths", None),
+        ("rootInstructionPaths", "CLAUDE.md"),
+        ("documentRoutes", None),
+        ("documentRoutes", {}),
+    ],
+)
+def test_validate_config_requires_root_and_route_collections(field, value) -> None:
+    config = default_config()
+    if value is None:
+        config.pop(field)
+    else:
+        config[field] = value
+
+    with pytest.raises(ConfigError, match=field):
+        load_config_data(config)
+
+
+@pytest.mark.parametrize(
+    "profile",
+    ["read-only", "targeted-change", "contract-change", "repository-policy"],
+)
+def test_validate_config_requires_builtin_verification_profiles(profile) -> None:
+    config = default_config()
+    del config["verificationProfiles"][profile]
+
+    with pytest.raises(ConfigError, match="verificationProfiles"):
+        load_config_data(config)
+
+
 def load_config_data(config):
     from p2s_coord.config import validate_config
 

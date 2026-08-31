@@ -38,12 +38,11 @@ def _routes() -> list[dict[str, Any]]:
     ]
 
 
-def _root_block(repo: Path, mode: str) -> str:
-    state = "transition" if mode == "adopt" else "p2s-active"
+def _root_block(state: str) -> str:
     return (
         "P2S coordination instructions are managed by .agent-coordination.\n"
         f"P2S mode: {state}.\n"
-        f"Before work, run `p2s-coord context --path {repo.resolve()}`.\n"
+        "Before work, run `p2s-coord context --path .`.\n"
         "The implementer must hand off completed or paused work with `p2s-coord handoff`.\n"
         "Claude must consume the handoff with `p2s-coord consume` and finalize it with "
         "`p2s-coord finalize`."
@@ -85,12 +84,6 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
     root_paths = [name for name in ("AGENTS.md", "CLAUDE.md") if (repo / name).is_file()]
     targets = ["AGENTS.md", "CLAUDE.md"] if mode == "new" else (root_paths or ["CLAUDE.md"])
     mutations: list[FileMutation] = []
-    for relative_path in targets:
-        path = repo / relative_path
-        original = _read_text_exact(path) if path.exists() else ""
-        mutations.append(
-            FileMutation.capture(repo, relative_path, upsert_marker(original, _root_block(repo, mode)))
-        )
 
     config_path = repo / ".agent-coordination" / "config.json"
     replacement_reason = None
@@ -108,8 +101,9 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
         config["legacy"]["state"] = "transition"
     elif mode == "new":
         config["legacy"]["state"] = "p2s-active"
-    if not config.get("rootInstructionPaths"):
-        config["rootInstructionPaths"] = list(targets)
+    config["rootInstructionPaths"] = list(
+        dict.fromkeys([*config["rootInstructionPaths"], *targets])
+    )
     if guideline_path.is_file():
         routes = config["documentRoutes"]
         identities = {_route_identity(route) for route in routes}
@@ -118,6 +112,16 @@ def build_setup_plan(repo: Path, mode: str) -> MutationPlan:
             if identity not in identities:
                 routes.append(candidate)
                 identities.add(identity)
+    for relative_path in targets:
+        path = repo / relative_path
+        original = _read_text_exact(path) if path.exists() else ""
+        mutations.append(
+            FileMutation.capture(
+                repo,
+                relative_path,
+                upsert_marker(original, _root_block(config["legacy"]["state"])),
+            )
+        )
     mutations.append(FileMutation.capture(repo, ".agent-coordination/config.json", _config_text(config)))
 
     for relative_path, initial in (

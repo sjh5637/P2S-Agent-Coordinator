@@ -74,6 +74,49 @@ def test_apply_revalidates_symlink_target_immediately_before_write(tmp_path: Pat
     assert (second / "target.txt").read_text(encoding="utf-8") == "same"
 
 
+def test_rollback_restores_canonical_target_after_symlink_alias_swap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    canonical = tmp_path / "canonical"
+    decoy = tmp_path / "decoy"
+    canonical.mkdir()
+    decoy.mkdir()
+    (canonical / "target.txt").write_text("canonical before", encoding="utf-8")
+    (decoy / "target.txt").write_text("decoy before", encoding="utf-8")
+    alias = tmp_path / "alias"
+    _symlink_or_skip(canonical, alias)
+    plan = MutationPlan.create(
+        tmp_path,
+        (
+            FileMutation.capture(tmp_path, "alias/target.txt", "canonical after"),
+            FileMutation.capture(tmp_path, "second.txt", "second after"),
+        ),
+        {},
+    )
+    from p2s_coord import planning
+
+    original = planning.atomic_write_text
+    calls = 0
+
+    def swap_alias_then_fail(path: Path, text: str) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            original(path, text)
+            alias.unlink()
+            _symlink_or_skip(decoy, alias)
+            return
+        raise OSError("second write failed")
+
+    monkeypatch.setattr(planning, "atomic_write_text", swap_alias_then_fail)
+
+    with pytest.raises(OSError, match="second write failed"):
+        apply_plan(plan)
+
+    assert (canonical / "target.txt").read_text(encoding="utf-8") == "canonical before"
+    assert (decoy / "target.txt").read_text(encoding="utf-8") == "decoy before"
+
+
 def test_rollback_removes_only_new_empty_parent_directories(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,7 +152,7 @@ def test_rollback_removes_only_new_empty_parent_directories(
     assert (preserved / "keep.txt").read_text(encoding="utf-8") == "keep"
 
 
-@pytest.mark.parametrize("mode, expected_state", [("adopt", "transition"), ("repair", "p2s-active")])
+@pytest.mark.parametrize("mode, expected_state", [("adopt", "transition"), ("repair", "legacy-active")])
 def test_setup_preserves_crlf_and_writes_mode_aware_root_instructions(
     tmp_path: Path, mode: str, expected_state: str
 ) -> None:
@@ -125,11 +168,50 @@ def test_setup_preserves_crlf_and_writes_mode_aware_root_instructions(
     assert b"\n" not in agents.replace(b"\r\n", b"")
     text = agents.decode("utf-8")
     assert f"P2S mode: {expected_state}" in text
-    assert f"p2s-coord context --path {tmp_path.resolve()}" in text
+    assert "p2s-coord context --path ." in text
+    assert str(tmp_path.resolve()) not in text
     assert "implementer" in text.lower() and "handoff" in text.lower()
     assert "Claude" in text and "consume" in text and "finalize" in text
     config = json.loads((tmp_path / ".agent-coordination/config.json").read_text(encoding="utf-8"))
     assert config["rootInstructionPaths"] == ["AGENTS.md", "CLAUDE.md"]
+
+
+@pytest.mark.parametrize("legacy_state", ["legacy-active", "transition", "p2s-active"])
+def test_repair_marker_reflects_preserved_config_legacy_state(
+    tmp_path: Path, legacy_state: str
+) -> None:
+    (tmp_path / "CLAUDE.md").write_text("existing\n", encoding="utf-8")
+    config_path = tmp_path / ".agent-coordination" / "config.json"
+    config_path.parent.mkdir()
+    config = default_config()
+    config["legacy"]["state"] = legacy_state
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    plan = build_setup_plan(tmp_path, "repair")
+    marker = next(item.after_text for item in plan.mutations if item.relative_path == "CLAUDE.md")
+
+    assert f"P2S mode: {legacy_state}" in marker
+
+
+def test_new_mode_merges_managed_roots_into_custom_root_instruction_paths(
+    tmp_path: Path,
+) -> None:
+    config_path = tmp_path / ".agent-coordination" / "config.json"
+    config_path.parent.mkdir()
+    config = default_config()
+    config["rootInstructionPaths"] = ["custom.md", "AGENTS.md"]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    plan = build_setup_plan(tmp_path, "new")
+    replacement = next(
+        item.after_text
+        for item in plan.mutations
+        if item.relative_path == ".agent-coordination/config.json"
+    )
+
+    assert json.loads(replacement)["rootInstructionPaths"] == [
+        "custom.md", "AGENTS.md", "CLAUDE.md"
+    ]
 
 
 def test_setup_preserves_custom_routes_and_semantically_appends_missing_candidates(

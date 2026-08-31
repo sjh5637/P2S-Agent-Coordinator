@@ -16,7 +16,7 @@ def _digest(data: bytes) -> str:
     return sha256(data).hexdigest()
 
 
-def _safe_path(repo: Path, raw_path: str) -> tuple[str, str]:
+def _safe_path(repo: Path, raw_path: str) -> tuple[str, str, str]:
     raw = str(raw_path)
     windows = PureWindowsPath(raw)
     posix = PurePosixPath(raw.replace("\\", "/"))
@@ -43,7 +43,7 @@ def _safe_path(repo: Path, raw_path: str) -> tuple[str, str]:
         raise ValueError("mutation paths must be repository-relative") from error
     relative = "/".join(parts)
     resolved_relative = target.relative_to(root).as_posix()
-    return relative, resolved_relative.casefold()
+    return relative, resolved_relative, resolved_relative.casefold()
 
 
 def _freeze(value: Any) -> Any:
@@ -76,7 +76,7 @@ class FileMutation:
 
     @classmethod
     def capture(cls, repo: Path, relative_path: str, after_text: str) -> "FileMutation":
-        relative_path, comparison_key = _safe_path(repo, relative_path)
+        relative_path, _, comparison_key = _safe_path(repo, relative_path)
         path = repo / relative_path
         existed = path.exists()
         return cls(relative_path, comparison_key, path.read_bytes() if existed else b"", existed, after_text)
@@ -85,6 +85,7 @@ class FileMutation:
 @dataclass(frozen=True)
 class PlannedMutation:
     relative_path: str
+    canonical_path: str
     comparison_key: str
     before_bytes: bytes
     existed: bool
@@ -93,10 +94,13 @@ class PlannedMutation:
     after_hash: str
 
     @classmethod
-    def from_file_mutation(cls, mutation: FileMutation) -> "PlannedMutation":
+    def from_file_mutation(
+        cls, mutation: FileMutation, canonical_path: str
+    ) -> "PlannedMutation":
         after_bytes = mutation.after_text.encode("utf-8")
         return cls(
             mutation.relative_path.replace("\\", "/"),
+            canonical_path,
             mutation.comparison_key,
             mutation.before_bytes,
             mutation.existed,
@@ -123,13 +127,23 @@ class MutationPlan:
     ) -> "MutationPlan":
         normalized = []
         for item in mutations:
-            relative_path, comparison_key = _safe_path(repo, item.relative_path)
+            relative_path, canonical_path, comparison_key = _safe_path(repo, item.relative_path)
             normalized.append(
-                FileMutation(
-                    relative_path, comparison_key, item.before_bytes, item.existed, item.after_text
+                (
+                    FileMutation(
+                        relative_path,
+                        comparison_key,
+                        item.before_bytes,
+                        item.existed,
+                        item.after_text,
+                    ),
+                    canonical_path,
                 )
             )
-        planned = tuple(PlannedMutation.from_file_mutation(item) for item in normalized)
+        planned = tuple(
+            PlannedMutation.from_file_mutation(item, canonical_path)
+            for item, canonical_path in normalized
+        )
         if len({item.comparison_key for item in planned}) != len(planned):
             raise ValueError("duplicate mutation paths")
         frozen_metadata = _freeze(metadata)
@@ -155,12 +169,15 @@ def apply_plan(plan: MutationPlan) -> None:
     """Apply only when every target is unchanged from plan creation."""
     def checked_target(mutation: PlannedMutation) -> Path:
         try:
-            _, comparison_key = _safe_path(plan.repo, mutation.relative_path)
+            _, canonical_path, comparison_key = _safe_path(plan.repo, mutation.relative_path)
         except ValueError as error:
             raise PlanChangedError(
                 f"{mutation.relative_path} changed after planning"
             ) from error
-        if comparison_key != mutation.comparison_key:
+        if (
+            comparison_key != mutation.comparison_key
+            or canonical_path != mutation.canonical_path
+        ):
             raise PlanChangedError(f"{mutation.relative_path} changed after planning")
         return plan.repo / mutation.relative_path
 
@@ -184,7 +201,7 @@ def apply_plan(plan: MutationPlan) -> None:
     except Exception:
         try:
             for mutation in reversed(written):
-                target = plan.repo / mutation.relative_path
+                target = plan.repo / mutation.canonical_path
                 if mutation.existed:
                     atomic_write_bytes(target, mutation.before_bytes)
                 else:

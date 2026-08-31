@@ -29,3 +29,45 @@ def test_load_config_rejects_absolute_root_instruction_path(tmp_path) -> None:
 
     with pytest.raises(ConfigError, match="repository-relative"):
         load_config(path)
+
+
+@pytest.mark.parametrize("root_instruction_path", [r"\outside", "D:outside"])
+def test_load_config_rejects_windows_rooted_or_drive_relative_paths(
+    tmp_path, root_instruction_path
+) -> None:
+    path = tmp_path / "p2s-coord.json"
+    config = default_config()
+    config["rootInstructionPaths"] = [root_instruction_path]
+    path.write_text(json.dumps(config), encoding="utf-8")
+
+    with pytest.raises(ConfigError, match="repository-relative"):
+        load_config(path)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("activeSummaryCharacters", 121),
+        ("conditionalDocumentLimit", 4),
+    ],
+)
+def test_validate_config_rejects_changed_fixed_output_budget_values(field, value) -> None:
+    config = default_config()
+    config["outputBudget"][field] = value
+
+    with pytest.raises(ConfigError):
+        load_config_data(config)
+
+
+def test_validate_config_rejects_non_mapping_output_budget() -> None:
+    config = default_config()
+    config["outputBudget"] = []
+
+    with pytest.raises(ConfigError):
+        load_config_data(config)
+
+
+def load_config_data(config):
+    from p2s_coord.config import validate_config
+
+    return validate_config(config)

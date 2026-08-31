@@ -36,5 +36,5 @@ class WorkItem:
     summary: str
     required: bool = True
     verification: VerificationResult = VerificationResult.UNVERIFIED
-    evidence: list[str] = field(default_factory=list)
-    risks: list[str] = field(default_factory=list)
+    evidence: tuple[str, ...] = field(default_factory=tuple)
+    risks: tuple[str, ...] = field(default_factory=tuple)

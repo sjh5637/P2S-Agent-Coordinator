@@ -36,7 +36,14 @@ def default_config() -> dict[str, Any]:
 
 def _validate_relative_paths(paths: list[str]) -> None:
     for path in paths:
-        if not isinstance(path, str) or Path(path).is_absolute() or PureWindowsPath(path).is_absolute() or ".." in Path(path).parts:
+        windows_path = PureWindowsPath(path) if isinstance(path, str) else None
+        if (
+            not isinstance(path, str)
+            or Path(path).is_absolute()
+            or windows_path.root
+            or windows_path.drive
+            or ".." in Path(path).parts
+        ):
             raise ConfigError("Paths must be repository-relative")
 
 
@@ -69,10 +76,17 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
             raise ConfigError("document route verificationProfile must exist in verificationProfiles")
 
     output_budget = config.get("outputBudget", {})
-    if output_budget.get("contextBytes") != 8192:
-        raise ConfigError("outputBudget.contextBytes must be 8192")
-    if output_budget.get("activeRecordLimit") != 20:
-        raise ConfigError("outputBudget.activeRecordLimit must be 20")
+    if not isinstance(output_budget, dict):
+        raise ConfigError("outputBudget must be an object")
+    required_output_budget = {
+        "contextBytes": 8192,
+        "activeRecordLimit": 20,
+        "activeSummaryCharacters": 120,
+        "conditionalDocumentLimit": 3,
+    }
+    for key, expected_value in required_output_budget.items():
+        if output_budget.get(key) != expected_value:
+            raise ConfigError(f"outputBudget.{key} must be {expected_value}")
     return config
 
 

@@ -47,10 +47,17 @@ def test_state_enums_expose_contract_values() -> None:
 
 def test_work_item_is_frozen_and_has_contract_defaults() -> None:
     item = WorkItem(item_id="item-1", summary="Coordinate agents")
+    another_item = WorkItem(item_id="item-2", summary="Document outcomes")
 
     assert item.required is True
     assert item.verification is VerificationResult.UNVERIFIED
-    assert item.evidence == []
-    assert item.risks == []
+    assert item.evidence == ()
+    assert item.risks == ()
+    assert another_item.evidence == ()
+    assert another_item.risks == ()
+    with pytest.raises(AttributeError):
+        item.evidence.append("proof")
+    with pytest.raises(AttributeError):
+        item.risks.append("risk")
     with pytest.raises(FrozenInstanceError):
         item.summary = "Changed"

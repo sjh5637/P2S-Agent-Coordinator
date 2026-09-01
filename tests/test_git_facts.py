@@ -5,7 +5,7 @@ import pytest
 
 from conftest import git
 from p2s_coord.errors import GitError
-from p2s_coord.git_facts import GitFacts, read_git_facts
+from p2s_coord.git_facts import GitFacts, collect_git_facts, read_git_facts
 
 
 def test_git_facts_reports_exact_head_and_is_frozen(git_repo: Path) -> None:
@@ -36,3 +36,51 @@ def test_git_facts_reports_bounded_dirty_status_with_safely_escaped_names(git_re
 def test_git_facts_wraps_non_repository_failure(tmp_path: Path) -> None:
     with pytest.raises(GitError, match="Unable to read Git facts"):
         read_git_facts(tmp_path)
+
+
+def test_git_facts_excludes_private_paths_before_public_status_limit(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(45):
+        private = (
+            git_repo
+            / ".agent-coordination"
+            / "runtime"
+            / "claims"
+            / f"private-{number:02}.json"
+        )
+        private.parent.mkdir(parents=True, exist_ok=True)
+        private.write_text("owner-token", encoding="utf-8")
+    for relative in (
+        ".agent-coordination/handoffs/WK-private.md",
+        ".agent-coordination/archive/WK-old.md",
+        "AGENT_WORK_LOG.md",
+    ):
+        path = git_repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("private", encoding="utf-8")
+    (git_repo / "public-visible.txt").write_text("public", encoding="utf-8")
+    original_run = __import__("subprocess").run
+    calls: list[tuple[str, ...]] = []
+
+    def recording_run(args: list[str], **kwargs: object):
+        calls.append(tuple(args))
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr("p2s_coord.git_facts.subprocess.run", recording_run)
+    facts = collect_git_facts(git_repo)
+
+    rendered = "\n".join(facts.status_lines)
+    assert "public-visible.txt" in rendered
+    assert ".agent-coordination/runtime/" not in rendered
+    assert ".agent-coordination/handoffs/" not in rendered
+    assert ".agent-coordination/archive/" not in rendered
+    assert "AGENT_WORK_LOG.md" not in rendered
+    status_args = next(args for args in calls if "status" in args)
+    assert status_args[status_args.index("--") + 1 :] == (
+        ".",
+        ":(top,exclude).agent-coordination/runtime/**",
+        ":(top,exclude).agent-coordination/handoffs/**",
+        ":(top,exclude).agent-coordination/archive/**",
+        ":(top,exclude)AGENT_WORK_LOG.md",
+    )

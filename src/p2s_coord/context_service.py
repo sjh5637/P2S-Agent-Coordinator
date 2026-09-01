@@ -6,7 +6,7 @@ import re
 from typing import Any, Iterable
 
 from .errors import ConfigError
-from .git_facts import read_git_facts
+from .git_facts import collect_git_facts
 from .paths import normalize_repo_path, paths_overlap
 from .state_store import ActiveIndexStore
 
@@ -15,12 +15,6 @@ _WORK_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _CONTEXT_TRUNCATION = "\n...[TRUNCATED]\n"
 _HANDOFF_TRUNCATION = "\n...[HANDOFF TRUNCATED]\n"
 _HANDOFF_LIMIT = 2048
-_FORBIDDEN_STATUS_PATHS = (
-    ".agent-coordination/handoffs/",
-    ".agent-coordination/archive/",
-    ".agent-coordination/runtime/claims/",
-    "agent_work_log.md",
-)
 
 
 def _default_case_insensitive() -> bool:
@@ -77,14 +71,6 @@ def _matches_paths(record: dict[str, Any], paths: tuple[str, ...] | None) -> boo
     return any(paths_overlap(requested, scope) for requested in paths for scope in record["scope"])
 
 
-def _public_status(lines: tuple[str, ...]) -> list[str]:
-    return [
-        line
-        for line in lines
-        if not any(path in line.casefold() for path in _FORBIDDEN_STATUS_PATHS)
-    ]
-
-
 def _active_line(record: dict[str, Any]) -> str:
     scope = ", ".join(_line_safe(path) for path in record["scope"])
     summary = _line_safe(record["summary"][:120])
@@ -117,7 +103,7 @@ def build_context(
     selected_key = _validated_work_key(work_key)
     case_insensitive = _default_case_insensitive()
     selected_paths = _normalize_paths(root, paths, case_insensitive)
-    facts = read_git_facts(root)
+    facts = collect_git_facts(root)
     records = ActiveIndexStore(root, case_insensitive=case_insensitive).load()[:20]
     records = [record for record in records if _matches_paths(record, selected_paths)]
     if selected_key is not None:
@@ -125,8 +111,10 @@ def build_context(
 
     root_paths = config.get("rootInstructionPaths", [])
     read_always = ["READ ALWAYS", *[f"- {_line_safe(path)}" for path in root_paths]]
-    public_status = _public_status(facts.status_lines)
-    status = ["GIT STATUS", *([f"- {line}" for line in public_status] or ["- clean"])]
+    status = [
+        "GIT STATUS",
+        *([f"- {line}" for line in facts.status_lines[:40]] or ["- clean"]),
+    ]
     active = ["ACTIVE WORK", *([_active_line(record) for record in records] or ["- none"])]
     sections = [
         "\n".join(read_always),

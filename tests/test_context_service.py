@@ -172,3 +172,19 @@ def test_context_missing_handoff_is_okay_and_git_failure_is_controlled(git_repo:
     non_repo = tmp_path_factory.mktemp("not-a-repository")
     with pytest.raises(GitError, match="Unable to read Git facts"):
         build_context(non_repo, default_config())
+
+
+def test_context_keeps_public_status_after_more_than_forty_private_files(
+    git_repo: Path,
+) -> None:
+    claims = git_repo / ".agent-coordination" / "runtime" / "claims"
+    claims.mkdir(parents=True)
+    for number in range(45):
+        (claims / f"private-{number:02}.json").write_text("secret", encoding="utf-8")
+    (git_repo / "public-visible.txt").write_text("public", encoding="utf-8")
+
+    text = decoded_context(git_repo, default_config())
+    status = text.split("GIT STATUS\n", 1)[1].split("\n\nACTIVE WORK", 1)[0]
+    assert status != "- clean"
+    assert "public-visible.txt" in status
+    assert ".agent-coordination/runtime/" not in status

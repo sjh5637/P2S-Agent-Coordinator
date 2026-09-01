@@ -244,6 +244,53 @@ def test_handoff_rejects_symlink_report(git_repo: Path) -> None:
         create_handoff(git_repo, "WK-8", link)
 
 
+@pytest.mark.parametrize(
+    "claim_path",
+    [
+        ".",
+        ".agent-coordination",
+        ".agent-coordination/runtime",
+        ".agent-coordination/handoffs",
+        ".agent-coordination/archive",
+        ".agent-coordination/runtime/claims/private.json",
+        r".AGENT-Coordination\Runtime",
+        r".Agent-Coordination\Handoffs\WK.md",
+    ],
+)
+def test_handoff_rejects_claim_scopes_that_encompass_private_roots(
+    git_repo: Path, claim_path: str
+) -> None:
+    with pytest.raises(ConfigError, match="claim paths must be public"):
+        create_handoff(
+            git_repo,
+            "WK-8",
+            write_report(git_repo),
+            {"workKey": "WK-8", "paths": [claim_path]},
+        )
+
+
+@pytest.mark.parametrize(
+    "claim_path",
+    [
+        ".agent-coordination/runtime-public",
+        ".agent-coordination/handoffs-notes",
+        ".agent-coordination-archive",
+        "docs/.agent-coordination/runtime",
+        "AGENT_WORK_LOG.md.backup",
+    ],
+)
+def test_handoff_allows_precisely_similar_public_claim_scopes(
+    git_repo: Path, claim_path: str
+) -> None:
+    target = create_handoff(
+        git_repo,
+        "WK-8",
+        write_report(git_repo),
+        {"workKey": "WK-8", "paths": [claim_path]},
+    )
+    assert metadata(target)["claimScope"]
+
+
 def test_handoff_rejects_report_through_linked_parent(
     git_repo: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> None:

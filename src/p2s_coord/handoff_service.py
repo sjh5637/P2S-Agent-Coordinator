@@ -14,7 +14,7 @@ from .atomic import atomic_write_text, exclusive_lock
 from .context_service import _validated_work_key
 from .errors import ConfigError, ConflictError
 from .models import VerificationResult
-from .paths import normalize_repo_path
+from .paths import normalize_repo_path, paths_overlap
 from .snapshots import capture_snapshot
 
 
@@ -159,12 +159,15 @@ def _reject_linked_components(path: Path, field: str) -> None:
 
 
 def _private_scope(path: str) -> bool:
-    folded = path.casefold()
-    return (
-        folded == "agent_work_log.md"
-        or folded.startswith(".agent-coordination/runtime/")
-        or folded.startswith(".agent-coordination/handoffs/")
-        or folded.startswith(".agent-coordination/archive/")
+    folded = path.replace(chr(92), "/").casefold()
+    return any(
+        paths_overlap(folded, private_root)
+        for private_root in (
+            ".agent-coordination/runtime",
+            ".agent-coordination/handoffs",
+            ".agent-coordination/archive",
+            "agent_work_log.md",
+        )
     )
 
 

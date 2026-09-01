@@ -1,5 +1,6 @@
 """Build bounded public coordination context without scanning private history."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,11 @@ _WORK_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 _HANDOFF_TRUNCATION = "\n...[HANDOFF TRUNCATED]\n"
 _HANDOFF_LIMIT = 2048
 _TRUNCATION_LINE = "...[TRUNCATED]"
+_STATUS_ITEM_BYTES = 256
+_ACTIVE_WORK_KEY_BYTES = 128
+_ACTIVE_OWNER_BYTES = 32
+_ACTIVE_SCOPE_BYTES = 64
+_ACTIVE_SUMMARY_BYTES = 64
 
 
 def _default_case_insensitive() -> bool:
@@ -103,6 +109,23 @@ def _line_safe(value: object) -> str:
     return str(value).replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
 
 
+def _bounded_text(text: str, limit: int, marker: str = _TRUNCATION_LINE) -> str:
+    return _bounded_utf8(text, limit, marker).decode("utf-8")
+
+
+def _display_work_key(value: object) -> str:
+    work_key = _line_safe(value)
+    encoded = work_key.encode("utf-8")
+    if len(encoded) <= _ACTIVE_WORK_KEY_BYTES:
+        return work_key
+    fingerprint = hashlib.sha256(encoded).hexdigest()[:12]
+    return _bounded_text(
+        work_key,
+        _ACTIVE_WORK_KEY_BYTES,
+        f"...[TRUNCATED:{fingerprint}]",
+    )
+
+
 def _validated_work_key(work_key: str | None) -> str | None:
     if work_key is None:
         return None
@@ -142,13 +165,46 @@ def _active_line(record: dict[str, Any], *, compact: bool = False) -> str:
     summary = _line_safe(record["summary"][:120])
     if compact:
         return (
-            f"- {_line_safe(record['workKey'])}|{_line_safe(record['lifecycleState'])}|"
-            f"{_line_safe(record['owner'])}|{scope}|{summary}"
+            f"- {_display_work_key(record['workKey'])}|"
+            f"{_line_safe(record['lifecycleState'])}|"
+            f"{_bounded_text(_line_safe(record['owner']), _ACTIVE_OWNER_BYTES)}|"
+            f"{_bounded_text(scope, _ACTIVE_SCOPE_BYTES)}|"
+            f"{_bounded_text(summary, _ACTIVE_SUMMARY_BYTES)}"
         )
     return (
         f"- {_line_safe(record['workKey'])} | {_line_safe(record['lifecycleState'])} | "
         f"owner: {_line_safe(record['owner'])} | scope: {scope} | {summary}"
     )
+
+
+def _status_sections(
+    head: str,
+    active: list[str],
+    status_lines: tuple[str, ...],
+    budget: int,
+    reserved_sections: list[str],
+) -> list[str]:
+    rendered = [
+        _bounded_text(f"- {line}", _STATUS_ITEM_BYTES) for line in status_lines
+    ]
+    if not rendered:
+        return ["GIT STATUS", "- clean"]
+
+    fixed = ["READ ALWAYS", f"HEAD\n{head}", "\n".join(active)]
+
+    def fits(lines: list[str]) -> bool:
+        sections = [fixed[0], fixed[1], "\n".join(["GIT STATUS", *lines]), fixed[2]]
+        sections.extend(reserved_sections)
+        return _fits_budget(sections, budget)
+
+    if fits(rendered):
+        return ["GIT STATUS", *rendered]
+    for shown_count in range(len(rendered) - 1, -1, -1):
+        marker = f"...[{len(rendered) - shown_count} GIT STATUS ITEMS OMITTED]"
+        candidate = [*rendered[:shown_count], marker]
+        if fits(candidate):
+            return ["GIT STATUS", *candidate]
+    raise ConfigError("mandatory context exceeds 8192-byte budget")
 
 
 def _is_link_or_reparse(file_stat: os.stat_result) -> bool:
@@ -239,25 +295,48 @@ def build_context(
     budget = config.get("outputBudget", {}).get("contextBytes", 8192)
     if budget != 8192:
         raise ConfigError("outputBudget.contextBytes must be 8192")
-    status = [
-        "GIT STATUS",
-        *([f"- {line}" for line in facts.status_lines[:40]] or ["- clean"]),
-    ]
     active = ["ACTIVE WORK", *([_active_line(record) for record in records] or ["- none"])]
+    handoff_section = None
+    handoff_marker = None
+    if selected_key is not None:
+        handoff = _read_handoff(root, selected_key)
+        if handoff is not None:
+            handoff_section = f"HANDOFF {selected_key}\n" + handoff.decode("utf-8")
+            handoff_marker = f"HANDOFF {selected_key}\n{_TRUNCATION_LINE}"
+
+    reserved_sections = []
+    if root_paths:
+        reserved_sections.append(_TRUNCATION_LINE)
+    if handoff_marker is not None:
+        reserved_sections.append(handoff_marker)
+
+    minimum_status = (
+        f"...[{len(facts.status_lines)} GIT STATUS ITEMS OMITTED]"
+        if facts.status_lines
+        else "- clean"
+    )
+    minimum_sections = [
+        "READ ALWAYS",
+        f"HEAD\n{facts.head}",
+        f"GIT STATUS\n{minimum_status}",
+        "\n".join(active),
+    ]
+    minimum_sections.extend(reserved_sections)
+    if not _fits_budget(minimum_sections, budget) and records:
+        active = ["ACTIVE WORK", *[_active_line(record, compact=True) for record in records]]
+
+    status = _status_sections(
+        facts.head,
+        active,
+        facts.status_lines,
+        budget,
+        reserved_sections,
+    )
     mandatory_sections = [
         f"HEAD\n{facts.head}",
         "\n".join(status),
         "\n".join(active),
     ]
-    if not _fits_budget(["READ ALWAYS", *mandatory_sections], budget) and records:
-        active = ["ACTIVE WORK", *[_active_line(record, compact=True) for record in records]]
-        mandatory_sections[-1] = "\n".join(active)
-
-    handoff_section = None
-    if selected_key is not None:
-        handoff = _read_handoff(root, selected_key)
-        if handoff is not None:
-            handoff_section = f"HANDOFF {selected_key}\n" + handoff.decode("utf-8")
 
     return _compose_context(
         root_paths,

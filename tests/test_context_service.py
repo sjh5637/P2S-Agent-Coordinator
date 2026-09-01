@@ -95,7 +95,7 @@ def test_context_caps_active_work_and_summary_and_never_shows_owner_tokens(git_r
     text = decoded_context(git_repo, default_config())
     active = text.split("ACTIVE WORK\n", 1)[1]
     assert len([line for line in active.splitlines() if line.startswith("- WK-")]) == 20
-    assert summary in active
+    assert "...[TRUNCATED]" in active
     assert "NEVER-LEAK" not in text
 
 
@@ -255,3 +255,118 @@ def test_context_rejects_handoff_symlink_or_linked_parent_escape(
 
     with pytest.raises(ConfigError, match="unsafe handoff"):
         build_context(git_repo, default_config(), work_key="WK-link")
+
+
+def test_context_budgets_large_public_status_and_active_items_without_error(
+    git_repo: Path,
+) -> None:
+    long_names: list[str] = []
+    for number in range(40):
+        name = f"{number:02}-" + "p" * 227 + ".txt"
+        (git_repo / name).write_text("public", encoding="utf-8")
+        long_names.append(name)
+    records = []
+    for number in range(20):
+        record = active_record(
+            number,
+            scope=[f"src/{number}.py"],
+            summary="요약" * 60,
+        )
+        record["owner"] = "소" * 300
+        records.append(record)
+    write_active(git_repo, records)
+    head = git(git_repo, "rev-parse", "HEAD")
+
+    first = build_context(git_repo, default_config())
+    second = build_context(git_repo, default_config())
+
+    assert first == second
+    assert len(first) <= 8192
+    text = first.decode("utf-8")
+    assert "READ ALWAYS\n" in text
+    assert f"HEAD\n{head}" in text
+    assert "GIT STATUS\n" in text
+    assert "ACTIVE WORK\n" in text
+    status = text.split("GIT STATUS\n", 1)[1].split("\n\nACTIVE WORK", 1)[0]
+    shown = [line for line in status.splitlines() if line.startswith("- ?? ")]
+    assert 0 < len(shown) < 40
+    assert f"...[{40 - len(shown)} GIT STATUS ITEMS OMITTED]" in status
+    active = text.split("ACTIVE WORK\n", 1)[1]
+    for number in range(20):
+        assert f"WK-{number}" in active
+    assert active.count("|active|") == 20
+    assert "...[TRUNCATED]" in active
+
+
+def test_context_truncates_multibyte_status_item_without_breaking_utf8(
+    git_repo: Path,
+) -> None:
+    long_name = "눈" * 200 + ".txt"
+    (git_repo / long_name).write_text("public", encoding="utf-8")
+
+    payload = build_context(git_repo, default_config())
+    text = payload.decode("utf-8")
+    status = text.split("GIT STATUS\n", 1)[1].split("\n\nACTIVE WORK", 1)[0]
+
+    assert len(payload) <= 8192
+    assert long_name not in status
+    assert "...[TRUNCATED]" in status
+
+
+def test_active_field_byte_cap_keeps_exact_boundary_and_marks_overflow(
+    git_repo: Path,
+) -> None:
+    exact_owner = "가" * 10 + "ab"
+    over_owner = "가" * 11
+    records = [active_record(0), active_record(1)]
+    records[0]["owner"] = exact_owner
+    records[1]["owner"] = over_owner
+    for number in range(2, 20):
+        records.append(active_record(number))
+        records[-1]["owner"] = "소" * 300
+    write_active(git_repo, records)
+
+    active = decoded_context(git_repo, default_config()).split("ACTIVE WORK\n", 1)[1]
+    exact_line = next(line for line in active.splitlines() if line.startswith("- WK-0|"))
+    over_line = next(line for line in active.splitlines() if line.startswith("- WK-1|"))
+
+    assert exact_owner in exact_line
+    assert "...[TRUNCATED]" not in exact_line
+    assert over_owner not in over_line
+    assert "...[TRUNCATED]" in over_line
+
+
+def test_context_caps_large_display_keys_with_distinguishable_fingerprints(
+    git_repo: Path,
+) -> None:
+    records = []
+    for number in range(20):
+        record = active_record(
+            number,
+            work_key=f"WK-{number}-" + "키" * 300,
+        )
+        record["owner"] = "소" * 300
+        records.append(record)
+    write_active(git_repo, records)
+
+    active = decoded_context(git_repo, default_config()).split("ACTIVE WORK\n", 1)[1]
+    lines = [line for line in active.splitlines() if line.startswith("- WK-")]
+
+    assert len(lines) == 20
+    assert len(set(lines)) == 20
+    for number in range(20):
+        line = next(line for line in lines if line.startswith(f"- WK-{number}-"))
+        assert "...[TRUNCATED:" in line
+        assert "|active|" in line
+
+
+def test_selected_maximum_safe_work_key_is_rendered_exactly(git_repo: Path) -> None:
+    work_key = "K" * 128
+    write_active(git_repo, [active_record(1, work_key=work_key)])
+
+    active = decoded_context(
+        git_repo, default_config(), work_key=work_key
+    ).split("ACTIVE WORK\n", 1)[1]
+
+    assert f"- {work_key} | active |" in active
+    assert "TRUNCATED:" not in active

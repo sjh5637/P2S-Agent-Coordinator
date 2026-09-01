@@ -79,8 +79,32 @@ def test_git_facts_excludes_private_paths_before_public_status_limit(
     status_args = next(args for args in calls if "status" in args)
     assert status_args[status_args.index("--") + 1 :] == (
         ".",
-        ":(top,exclude).agent-coordination/runtime/**",
-        ":(top,exclude).agent-coordination/handoffs/**",
-        ":(top,exclude).agent-coordination/archive/**",
-        ":(top,exclude)AGENT_WORK_LOG.md",
+        ":(top,icase,exclude).agent-coordination/runtime/**",
+        ":(top,icase,exclude).agent-coordination/handoffs/**",
+        ":(top,icase,exclude).agent-coordination/archive/**",
+        ":(top,icase,exclude)AGENT_WORK_LOG.md",
     )
+
+
+@pytest.mark.parametrize(
+    "private_relative",
+    [
+        ".Agent-Coordination/Runtime/Claims/private.json",
+        ".AGENT-COORDINATION/Handoffs/WK-private.md",
+        ".agent-COORDINATION/Archive/WK-old.md",
+        "agent_work_log.md",
+    ],
+)
+def test_git_facts_private_exclusions_are_case_insensitive(
+    git_repo: Path, private_relative: str
+) -> None:
+    private = git_repo / private_relative
+    private.parent.mkdir(parents=True, exist_ok=True)
+    private.write_text("owner-token", encoding="utf-8")
+    public_name = "Public odd 눈 file.txt"
+    (git_repo / public_name).write_text("public", encoding="utf-8")
+
+    rendered = "\n".join(collect_git_facts(git_repo).status_lines)
+
+    assert private_relative not in rendered
+    assert public_name in rendered

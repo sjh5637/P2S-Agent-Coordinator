@@ -188,3 +188,30 @@ def test_context_keeps_public_status_after_more_than_forty_private_files(
     assert status != "- clean"
     assert "public-visible.txt" in status
     assert ".agent-coordination/runtime/" not in status
+
+
+def test_context_case_insensitive_private_status_does_not_consume_public_cap(
+    git_repo: Path,
+) -> None:
+    claims = git_repo / ".Agent-Coordination" / "Runtime" / "Claims"
+    claims.mkdir(parents=True)
+    for number in range(45):
+        (claims / f"private-{number:02}.json").write_text("secret", encoding="utf-8")
+    for relative in (
+        ".Agent-Coordination/Handoffs/WK-private.md",
+        ".Agent-Coordination/Archive/WK-old.md",
+        "agent_work_log.md",
+    ):
+        path = git_repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("secret", encoding="utf-8")
+    public_name = "public odd 눈 file.txt"
+    (git_repo / public_name).write_text("public", encoding="utf-8")
+
+    text = decoded_context(git_repo, default_config())
+    status = text.split("GIT STATUS\n", 1)[1].split("\n\nACTIVE WORK", 1)[0]
+
+    assert status != "- clean"
+    assert public_name in status
+    assert "Agent-Coordination" not in status
+    assert "agent_work_log.md" not in status

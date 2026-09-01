@@ -10,10 +10,10 @@ from .errors import GitError
 STATUS_LIMIT = 40
 _PUBLIC_STATUS_PATHS = (
     ".",
-    ":(top,exclude).agent-coordination/runtime/**",
-    ":(top,exclude).agent-coordination/handoffs/**",
-    ":(top,exclude).agent-coordination/archive/**",
-    ":(top,exclude)AGENT_WORK_LOG.md",
+    ":(top,icase,exclude).agent-coordination/runtime/**",
+    ":(top,icase,exclude).agent-coordination/handoffs/**",
+    ":(top,icase,exclude).agent-coordination/archive/**",
+    ":(top,icase,exclude)AGENT_WORK_LOG.md",
 )
 
 

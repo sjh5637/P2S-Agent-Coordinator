@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from .atomic import atomic_write_json, create_json_exclusive, exclusive_lock
-from .errors import ConfigError, ConflictError
+from .errors import ConfigError, ConflictError, StateConsistencyError
 from .paths import normalize_repo_path, paths_overlap
 from .state_store import ACTIVE_RECORD_LIMIT, ActiveIndexStore
 
@@ -87,8 +87,13 @@ class ClaimService:
                 raise ConflictError(f"Work-Key is already claimed: {work_key}") from error
             try:
                 self.active_index.replace([*records, self._active_record(claim)], locked=True)
-            except BaseException:
-                claim_path.unlink(missing_ok=True)
+            except BaseException as primary_error:
+                try:
+                    claim_path.unlink(missing_ok=True)
+                except BaseException as rollback_error:
+                    raise StateConsistencyError(
+                        "claim creation", primary_error, rollback_error
+                    ) from rollback_error
                 raise
             return claim
 
@@ -132,12 +137,12 @@ class ClaimService:
                 self.active_index.replace(
                     records[:record_index] + records[record_index + 1 :], locked=True
                 )
-            except BaseException:
+            except BaseException as primary_error:
                 try:
                     create_json_exclusive(claim_path, claim)
                 except BaseException as rollback_error:
-                    raise ConfigError(
-                        "release failed and claim rollback failed"
+                    raise StateConsistencyError(
+                        "claim release", primary_error, rollback_error
                     ) from rollback_error
                 raise
 
@@ -149,13 +154,18 @@ class ClaimService:
             records = self.active_index.load()
             record_index = self._record_index(records, work_key)
             updated_records = [dict(record) for record in records]
-            updated_records[record_index]["lifecycle"] = "handoff-pending"
+            updated_records[record_index]["lifecycleState"] = "handoff-pending"
             updated_records[record_index]["updatedAt"] = updated_at
             self.active_index.replace(updated_records, locked=True)
             try:
                 self._claim_path(work_key).unlink()
-            except BaseException:
-                self.active_index.replace(records, locked=True)
+            except BaseException as primary_error:
+                try:
+                    self.active_index.replace(records, locked=True)
+                except BaseException as rollback_error:
+                    raise StateConsistencyError(
+                        "release to handoff", primary_error, rollback_error
+                    ) from rollback_error
                 raise
 
     def retain_for_handoff(
@@ -175,7 +185,7 @@ class ClaimService:
             record_index = self._record_index(records, work_key)
             updated_claim = dict(claim, updatedAt=updated_at)
             updated_records = [dict(record) for record in records]
-            updated_records[record_index]["lifecycle"] = lifecycle
+            updated_records[record_index]["lifecycleState"] = lifecycle
             updated_records[record_index]["updatedAt"] = updated_at
             self._replace_claim_and_index(claim, updated_claim, updated_records)
 
@@ -242,12 +252,12 @@ class ClaimService:
         atomic_write_json(claim_path, new_claim)
         try:
             self.active_index.replace(new_records, locked=True)
-        except BaseException:
+        except BaseException as primary_error:
             try:
                 atomic_write_json(claim_path, old_claim)
             except BaseException as rollback_error:
-                raise ConfigError(
-                    "index update failed and claim rollback failed"
+                raise StateConsistencyError(
+                    "claim and index update", primary_error, rollback_error
                 ) from rollback_error
             raise
 
@@ -296,7 +306,7 @@ class ClaimService:
     def _read_claim_path(self, path: Path) -> dict[str, Any]:
         try:
             claim = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
             raise ConfigError(f"malformed claim file: {error}") from error
         if not isinstance(claim, dict):
             raise ConfigError("malformed claim file: expected an object")
@@ -396,8 +406,8 @@ class ClaimService:
     def _active_record(claim: dict[str, Any]) -> dict[str, Any]:
         return {
             "workKey": claim["workKey"],
-            "lifecycle": "active",
-            "verification": "unverified",
+            "lifecycleState": "active",
+            "verificationResult": "unverified",
             "owner": claim["owner"],
             "scope": list(claim["paths"]),
             "baseHead": claim["baseHead"],
@@ -405,5 +415,5 @@ class ClaimService:
             "updatedAt": claim["updatedAt"],
             "expiresAt": claim["expiresAt"],
             "summary": claim["summary"][:120],
-            "itemCounts": {"total": 0, "terminal": 0, "complete": 0},
+            "itemCounts": {"total": 0, "terminal": 0},
         }

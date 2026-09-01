@@ -16,6 +16,21 @@ _LIFECYCLES = {"active", "paused", "blocked", "handoff-pending", "archived"}
 _VERIFICATIONS = {"unverified", "partial", "complete", "accepted-no-change", "superseded"}
 _ARCHIVED_VERIFICATIONS = {"complete", "accepted-no-change", "superseded"}
 _NON_ARCHIVED_VERIFICATIONS = {"unverified", "partial", "complete"}
+_TOP_LEVEL_KEYS = {"records"}
+_RECORD_KEYS = {
+    "workKey",
+    "lifecycleState",
+    "verificationResult",
+    "owner",
+    "scope",
+    "baseHead",
+    "claimedAt",
+    "expiresAt",
+    "updatedAt",
+    "summary",
+    "itemCounts",
+}
+_ITEM_COUNT_KEYS = {"total", "terminal"}
 
 
 def _default_case_insensitive() -> bool:
@@ -39,9 +54,15 @@ class ActiveIndexStore:
             return []
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
             raise ConfigError(f"malformed active index: {error}") from error
-        if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
+        if not isinstance(payload, dict):
+            raise ConfigError("malformed active index: expected an object")
+        if set(payload) != _TOP_LEVEL_KEYS:
+            raise ConfigError(
+                "malformed active index: top-level keys must be exactly records"
+            )
+        if not isinstance(payload["records"], list):
             raise ConfigError("malformed active index: expected object with records list")
         records = payload["records"]
         self._validate(records, persisted=True)
@@ -76,6 +97,10 @@ class ActiveIndexStore:
         for record in records:
             if not isinstance(record, dict):
                 raise ConfigError("malformed active index: records must be objects")
+            if set(record) != _RECORD_KEYS:
+                raise ConfigError(
+                    "malformed active index: record keys do not match canonical schema"
+                )
             work_key = record.get("workKey")
             if not isinstance(work_key, str) or not work_key.strip():
                 raise ConfigError("malformed active index: Work-Key is required")
@@ -97,8 +122,8 @@ class ActiveIndexStore:
                     raise ConfigError(
                         f"malformed active index: {field} must be a nonempty string"
                     )
-            lifecycle = record.get("lifecycle")
-            verification = record.get("verification")
+            lifecycle = record["lifecycleState"]
+            verification = record["verificationResult"]
             if lifecycle not in _LIFECYCLES:
                 raise ConfigError("malformed active index: invalid lifecycle")
             if verification not in _VERIFICATIONS:
@@ -118,7 +143,11 @@ class ActiveIndexStore:
             counts = record.get("itemCounts")
             if not isinstance(counts, dict):
                 raise ConfigError("malformed active index: itemCounts must be a mapping")
-            for key in ("total", "terminal", "complete"):
+            if set(counts) != _ITEM_COUNT_KEYS:
+                raise ConfigError(
+                    "malformed active index: itemCounts keys must be total and terminal"
+                )
+            for key in ("total", "terminal"):
                 value = counts.get(key)
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise ConfigError(
@@ -135,11 +164,9 @@ class ActiveIndexStore:
                 )
             if (
                 counts["terminal"] > counts["total"]
-                or counts["complete"] > counts["total"]
-                or counts["complete"] > counts["terminal"]
             ):
                 raise ConfigError(
-                    "malformed active index: itemCounts exceed total or terminal"
+                    "malformed active index: terminal itemCounts exceed total"
                 )
 
     def _validate_scope(self, scope: object) -> None:

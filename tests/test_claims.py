@@ -206,7 +206,7 @@ def test_release_to_handoff_keeps_discoverable_record(tmp_path: Path) -> None:
     claim = service.claim(request())
     service.release_to_handoff("WK-1", claim["ownerToken"], NOW)
     assert not service.has_claim("WK-1")
-    assert service.active_index.load()[0]["lifecycle"] == "handoff-pending"
+    assert service.active_index.load()[0]["lifecycleState"] == "handoff-pending"
 
 
 def test_retain_for_handoff_only_allows_blocked_or_paused(tmp_path: Path) -> None:
@@ -217,7 +217,7 @@ def test_retain_for_handoff_only_allows_blocked_or_paused(tmp_path: Path) -> Non
     retained_at = "2026-09-01T00:30:00Z"
     service.retain_for_handoff("WK-1", claim["ownerToken"], "blocked", retained_at)
     assert service.has_claim("WK-1")
-    assert service.active_index.load()[0]["lifecycle"] == "blocked"
+    assert service.active_index.load()[0]["lifecycleState"] == "blocked"
     assert service._load_claim("WK-1")["updatedAt"] == retained_at
 
 
@@ -343,6 +343,121 @@ def test_release_to_handoff_restores_index_when_claim_removal_fails(
     assert service.active_index.load() == original_index
 
 
+def test_claim_surfaces_primary_and_rollback_failure_with_remaining_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+    claim_path = service._claim_path("WK-1")
+    original_unlink = Path.unlink
+
+    def fail_replace(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        raise OSError("primary index failure")
+
+    def fail_claim_rollback(path: Path, *args: object, **kwargs: object) -> None:
+        if path == claim_path:
+            raise OSError("rollback unlink failure")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(service.active_index, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_claim_rollback)
+
+    with pytest.raises(ConflictError, match="primary index failure.*rollback unlink failure"):
+        service.claim(request())
+
+    assert claim_path.exists()
+    assert service.active_index.load() == []
+
+
+def test_release_to_handoff_surfaces_double_failure_and_remaining_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    claim_path = service._claim_path("WK-1")
+    original_replace = service.active_index.replace
+    original_unlink = Path.unlink
+    calls = 0
+
+    def fail_restore(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("rollback index failure")
+        original_replace(records, locked=locked)
+
+    def fail_claim_delete(path: Path, *args: object, **kwargs: object) -> None:
+        if path == claim_path:
+            raise OSError("primary claim deletion failure")
+        original_unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(service.active_index, "replace", fail_restore)
+    monkeypatch.setattr(Path, "unlink", fail_claim_delete)
+
+    with pytest.raises(
+        ConflictError,
+        match="primary claim deletion failure.*rollback index failure",
+    ):
+        service.release_to_handoff("WK-1", claim["ownerToken"], NOW)
+
+    assert claim_path.exists()
+    assert service.active_index.load()[0]["lifecycleState"] == "handoff-pending"
+
+
+def test_claim_update_surfaces_double_failure_and_remaining_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+    original_write = __import__("p2s_coord.claims", fromlist=["atomic_write_json"]).atomic_write_json
+    writes = 0
+
+    def fail_replace(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        raise OSError("primary index failure")
+
+    def fail_restore(path: Path, payload: dict[str, object]) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("rollback claim failure")
+        original_write(path, payload)
+
+    monkeypatch.setattr(service.active_index, "replace", fail_replace)
+    monkeypatch.setattr("p2s_coord.claims.atomic_write_json", fail_restore)
+
+    with pytest.raises(ConflictError, match="primary index failure.*rollback claim failure"):
+        service.renew(
+            "WK-1", claim["ownerToken"], "2026-09-01T04:00:00Z", "2026-09-01T00:30:00Z"
+        )
+
+    assert service._load_claim("WK-1")["expiresAt"] == "2026-09-01T04:00:00Z"
+    assert service.active_index.load()[0]["expiresAt"] == EXPIRES
+
+
+def test_release_surfaces_double_failure_and_remaining_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = ClaimService(tmp_path)
+    claim = service.claim(request())
+
+    def fail_replace(records: list[dict[str, object]], *, locked: bool = False) -> None:
+        raise OSError("primary index failure")
+
+    def fail_restore(path: Path, payload: dict[str, object]) -> None:
+        raise OSError("rollback claim creation failure")
+
+    monkeypatch.setattr(service.active_index, "replace", fail_replace)
+    monkeypatch.setattr("p2s_coord.claims.create_json_exclusive", fail_restore)
+
+    with pytest.raises(
+        ConflictError,
+        match="primary index failure.*rollback claim creation failure",
+    ):
+        service.release("WK-1", claim["ownerToken"])
+
+    assert not service.has_claim("WK-1")
+    assert service.active_index.load()[0]["workKey"] == "WK-1"
+
+
 @pytest.mark.parametrize(
     "claim",
     [
@@ -376,6 +491,16 @@ def test_claim_overlap_scan_rejects_malformed_private_claim_without_raw_error(
 
     with pytest.raises(ConfigError, match="malformed claim file"):
         service.claim(request())
+
+
+def test_claim_read_rejects_invalid_utf8_with_stable_error(tmp_path: Path) -> None:
+    service = ClaimService(tmp_path)
+    path = service._claim_path("WK-bad")
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff")
+
+    with pytest.raises(ConfigError, match="malformed claim file"):
+        service.has_claim("WK-bad")
 
 
 @pytest.mark.parametrize("method", ["public_metadata", "validate_owner_token", "release"])

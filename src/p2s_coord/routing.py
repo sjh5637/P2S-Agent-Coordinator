@@ -2,14 +2,16 @@
 
 from dataclasses import dataclass
 import fnmatch
-from functools import lru_cache
 import os
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import PurePosixPath, PureWindowsPath
 import re
 from typing import Any
 
 from .errors import ConfigError
-from .paths import normalize_repo_path
+
+
+_MIN_EXIT_CODE = -(2**31)
+_MAX_EXIT_CODE = 2**31 - 1
 
 
 @dataclass(frozen=True)
@@ -40,7 +42,6 @@ def _require_string_list(value: object, field: str) -> list[str]:
 def _normalize_paths(
     paths: list[str], case_insensitive: bool, field: str
 ) -> list[str]:
-    root = Path.cwd()
     normalized: list[str] = []
     for path in paths:
         portable_path = PurePosixPath(path.replace("\\", "/"))
@@ -56,12 +57,8 @@ def _normalize_paths(
             if field == "requested":
                 raise ConfigError(f"path outside repository: {path}")
             raise ConfigError(f"{field} paths must be repository-relative")
-        try:
-            normalized.append(normalize_repo_path(root, path, case_insensitive))
-        except ConfigError:
-            raise
-        except (OSError, ValueError) as error:
-            raise ConfigError(f"invalid {field} path: {path!r}") from error
+        lexical_path = portable_path.as_posix()
+        normalized.append(lexical_path.casefold() if case_insensitive else lexical_path)
     return normalized
 
 
@@ -124,23 +121,21 @@ def _glob_matches(path: str, glob: str) -> bool:
     """Match a repository path with segment-aware ``*`` and recursive ``**``."""
     path_parts = tuple(path.split("/"))
     glob_parts = tuple(glob.split("/"))
-
-    @lru_cache(maxsize=None)
-    def match(path_index: int, glob_index: int) -> bool:
-        if glob_index == len(glob_parts):
-            return path_index == len(path_parts)
-        pattern = glob_parts[glob_index]
+    matches = [True] + [False] * len(path_parts)
+    for pattern in glob_parts:
+        next_matches = [False] * (len(path_parts) + 1)
         if pattern == "**":
-            return match(path_index, glob_index + 1) or (
-                path_index < len(path_parts) and match(path_index + 1, glob_index)
-            )
-        return (
-            path_index < len(path_parts)
-            and fnmatch.fnmatchcase(path_parts[path_index], pattern)
-            and match(path_index + 1, glob_index + 1)
-        )
-
-    return match(0, 0)
+            reachable = False
+            for path_index in range(len(path_parts) + 1):
+                reachable = reachable or matches[path_index]
+                next_matches[path_index] = reachable
+        else:
+            for path_index, part in enumerate(path_parts):
+                next_matches[path_index + 1] = matches[
+                    path_index
+                ] and fnmatch.fnmatchcase(part, pattern)
+        matches = next_matches
+    return matches[-1]
 
 
 def route_documents(
@@ -232,10 +227,18 @@ def _integer_exit_code(value: object) -> int | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return value
-    if isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
-        return int(value)
-    return None
+        parsed = value
+    elif isinstance(value, str):
+        stripped = value.strip()
+        if not re.fullmatch(r"[+-]?[0-9]+", stripped):
+            return None
+        digits = stripped[1:] if stripped[:1] in {"+", "-"} else stripped
+        if len(digits) > 10:
+            return None
+        parsed = int(stripped)
+    else:
+        return None
+    return parsed if _MIN_EXIT_CODE <= parsed <= _MAX_EXIT_CODE else None
 
 
 def validate_profile_evidence(

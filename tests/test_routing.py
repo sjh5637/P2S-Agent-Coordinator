@@ -123,6 +123,26 @@ def test_glob_stars_respect_path_segments_and_globstar_is_recursive() -> None:
     assert result.read_now == ("docs/recursive.md",)
 
 
+def test_globstar_matches_a_path_with_more_segments_than_recursion_limit() -> None:
+    deep_path = "/".join(["directory"] * 1100 + ["file.py"])
+
+    result = route_documents(
+        _config(_route(globs=["**"])), "ui", "deep path", [deep_path]
+    )
+
+    assert result.read_now == ("docs/ui.md",)
+
+
+def test_deep_glob_pattern_matches_without_recursive_evaluation() -> None:
+    deep_glob = "/".join(["**"] * 1100)
+
+    result = route_documents(
+        _config(_route(globs=[deep_glob])), "ui", "deep glob", ["file.py"]
+    )
+
+    assert result.read_now == ("docs/ui.md",)
+
+
 @pytest.mark.parametrize("path", ["../secret.txt", r"C:\secret.txt", r"\outside"])
 def test_requested_paths_reject_ambiguous_or_escaping_paths(path) -> None:
     with pytest.raises(ConfigError, match="outside repository"):
@@ -137,6 +157,34 @@ def test_routing_never_opens_document_bodies(monkeypatch) -> None:
     result = route_documents(_config(_route()), "ui", "metadata only", ["src/app.py"])
 
     assert result.read_now == ("docs/ui.md",)
+
+
+def test_routing_normalizes_metadata_without_any_path_filesystem_calls(
+    monkeypatch,
+) -> None:
+    def fail_filesystem(*args, **kwargs):
+        raise AssertionError("routing metadata normalization must be lexical")
+
+    with monkeypatch.context() as blocked:
+        for method in (
+            "resolve",
+            "stat",
+            "open",
+            "read_text",
+            "exists",
+            "glob",
+            "iterdir",
+        ):
+            blocked.setattr(Path, method, fail_filesystem)
+
+        result = route_documents(
+            _config(_route(globs=[r"src\**"], read=[r"docs\ui.md"])),
+            "ui",
+            "lexical only",
+            [r"src\pages\home.py"],
+        )
+
+    assert result.read_now == (r"docs\ui.md",)
 
 
 def test_route_documents_rejects_malformed_direct_call_config_controlledly() -> None:
@@ -254,6 +302,27 @@ def test_profile_evidence_succeeds_in_required_command_order() -> None:
     ]
 
     assert validate_profile_evidence(profile, evidence) == (True, ())
+
+
+@pytest.mark.parametrize(
+    ("exit_code", "expected"),
+    [
+        ("+0", (True, ())),
+        ("-1", (False, ("failed: pytest",))),
+        ("-2147483648", (False, ("failed: pytest",))),
+        ("2147483648", (False, ("incomplete: pytest",))),
+        ("1_0", (False, ("incomplete: pytest",))),
+        ("１２", (False, ("incomplete: pytest",))),
+        (10**100, (False, ("incomplete: pytest",))),
+        ("9" * 5000, (False, ("incomplete: pytest",))),
+    ],
+)
+def test_profile_evidence_bounds_integer_like_exit_codes(exit_code, expected) -> None:
+    evidence = [{"command": "pytest", "executedAt": "now", "exitCode": exit_code}]
+
+    assert validate_profile_evidence(
+        {"requiredCommands": ["pytest"]}, evidence
+    ) == expected
 
 
 @pytest.mark.parametrize(

@@ -147,6 +147,97 @@ def test_route_documents_rejects_malformed_direct_call_config_controlledly() -> 
         route_documents(config, "ui", "bad config", ["src/app.py"])
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("changeType", None),
+        ("changeType", ""),
+        ("pathGlobs", None),
+        ("pathGlobs", "**"),
+        ("pathGlobs", [None]),
+        ("read", None),
+        ("read", "docs/ui.md"),
+        ("read", [None]),
+        ("priority", True),
+        ("priority", "1"),
+        ("updateWhen", None),
+        ("updateWhen", ""),
+        ("verificationProfile", None),
+        ("verificationProfile", "unknown"),
+    ],
+)
+def test_malformed_route_fields_raise_config_error(field, value) -> None:
+    route = _route()
+    route[field] = value
+
+    with pytest.raises(ConfigError):
+        route_documents(_config(route), "ui", "bad route", ["src/app.py"])
+
+
+def test_non_object_route_raises_config_error() -> None:
+    with pytest.raises(ConfigError, match="entries must be objects"):
+        route_documents(_config(None), "ui", "bad route", ["src/app.py"])
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("read", []),
+        ("read", [""]),
+        ("read", [r"C:\absolute.md"]),
+        ("read", ["docs/../secret.md"]),
+        ("read", ["docs/bad\x00name.md"]),
+        ("pathGlobs", [""]),
+        ("pathGlobs", [r"\absolute\**"]),
+        ("pathGlobs", ["src/../**"]),
+        ("pathGlobs", ["src/bad\x00/**"]),
+    ],
+)
+def test_route_paths_reject_empty_read_traversal_and_nul(field, value) -> None:
+    route = _route()
+    route[field] = value
+
+    with pytest.raises(ConfigError):
+        route_documents(_config(route), "ui", "unsafe route", ["src/app.py"])
+
+
+@pytest.mark.parametrize(
+    "root_paths",
+    [
+        None,
+        "AGENTS.md",
+        [None],
+        [""],
+        ["docs/../AGENTS.md"],
+        ["bad\x00root.md"],
+        [r"C:\absolute.md"],
+    ],
+)
+def test_malformed_root_instruction_paths_raise_config_error(root_paths) -> None:
+    config = _config(_route())
+    config["rootInstructionPaths"] = root_paths
+
+    with pytest.raises(ConfigError):
+        route_documents(config, "ui", "bad roots", ["src/app.py"])
+
+
+@pytest.mark.parametrize("limit", [None, True, 0, 3.0, 4, "3"])
+def test_malformed_conditional_document_limit_raises_config_error(limit) -> None:
+    config = _config(_route())
+    config["outputBudget"]["conditionalDocumentLimit"] = limit
+
+    with pytest.raises(ConfigError, match="conditionalDocumentLimit"):
+        route_documents(config, "ui", "bad budget", ["src/app.py"])
+
+
+def test_non_object_output_budget_raises_config_error() -> None:
+    config = _config(_route())
+    config["outputBudget"] = []
+
+    with pytest.raises(ConfigError, match="outputBudget"):
+        route_documents(config, "ui", "bad budget", ["src/app.py"])
+
+
 def test_profile_evidence_succeeds_in_required_command_order() -> None:
     profile = {"requiredCommands": ["pytest", "ruff check ."]}
     evidence = [

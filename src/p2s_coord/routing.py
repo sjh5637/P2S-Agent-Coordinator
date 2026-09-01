@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import fnmatch
 from functools import lru_cache
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 from typing import Any
 
@@ -37,9 +37,32 @@ def _require_string_list(value: object, field: str) -> list[str]:
     return [_require_string(item, field) for item in value]
 
 
-def _normalize_paths(paths: list[str], case_insensitive: bool) -> list[str]:
+def _normalize_paths(
+    paths: list[str], case_insensitive: bool, field: str
+) -> list[str]:
     root = Path.cwd()
-    return [normalize_repo_path(root, path, case_insensitive) for path in paths]
+    normalized: list[str] = []
+    for path in paths:
+        portable_path = PurePosixPath(path.replace("\\", "/"))
+        windows_path = PureWindowsPath(path)
+        if (
+            "\x00" in path
+            or portable_path.is_absolute()
+            or windows_path.drive
+            or windows_path.root
+            or ".." in portable_path.parts
+            or ".." in windows_path.parts
+        ):
+            if field == "requested":
+                raise ConfigError(f"path outside repository: {path}")
+            raise ConfigError(f"{field} paths must be repository-relative")
+        try:
+            normalized.append(normalize_repo_path(root, path, case_insensitive))
+        except ConfigError:
+            raise
+        except (OSError, ValueError) as error:
+            raise ConfigError(f"invalid {field} path: {path!r}") from error
+    return normalized
 
 
 def _validated_route(
@@ -53,6 +76,8 @@ def _validated_route(
     change_type = _require_string(route.get("changeType"), "document route changeType")
     globs = _require_string_list(route.get("pathGlobs"), "document route pathGlobs")
     reads = _require_string_list(route.get("read"), "document route read paths")
+    if not reads:
+        raise ConfigError("document route read paths must be a nonempty list")
     priority = route.get("priority")
     if isinstance(priority, bool) or not isinstance(priority, int):
         raise ConfigError("document route priority must be an integer")
@@ -63,8 +88,12 @@ def _validated_route(
     if profile not in profiles:
         raise ConfigError("document route verificationProfile must exist")
 
-    normalized_globs = _normalize_paths(globs, case_insensitive)
-    normalized_reads = _normalize_paths(reads, case_insensitive)
+    normalized_globs = _normalize_paths(
+        globs, case_insensitive, "document route pathGlobs"
+    )
+    normalized_reads = _normalize_paths(
+        reads, case_insensitive, "document route read"
+    )
     return {
         "change_type": change_type,
         "globs": globs,
@@ -149,8 +178,10 @@ def route_documents(
         )
 
     case_insensitive = _default_case_insensitive()
-    _normalize_paths(roots, case_insensitive)
-    normalized_requested = _normalize_paths(requested_paths, case_insensitive)
+    _normalize_paths(roots, case_insensitive, "rootInstructionPaths")
+    normalized_requested = _normalize_paths(
+        requested_paths, case_insensitive, "requested"
+    )
     validated_routes = [
         _validated_route(route, profiles, case_insensitive) for route in routes
     ]

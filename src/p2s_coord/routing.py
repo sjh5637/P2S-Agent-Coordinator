@@ -119,8 +119,8 @@ def _route_sort_key(route: dict[str, Any]) -> tuple[object, ...]:
 
 def _glob_matches(path: str, glob: str) -> bool:
     """Match a repository path with segment-aware ``*`` and recursive ``**``."""
-    path_parts = tuple(path.split("/"))
-    glob_parts = tuple(glob.split("/"))
+    path_parts = () if not path else tuple(path.split("/"))
+    glob_parts = () if not glob else tuple(glob.split("/"))
     matches = [True] + [False] * len(path_parts)
     for pattern in glob_parts:
         next_matches = [False] * (len(path_parts) + 1)

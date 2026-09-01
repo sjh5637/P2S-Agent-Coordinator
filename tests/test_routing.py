@@ -4,7 +4,12 @@ import pytest
 
 from p2s_coord.config import default_config
 from p2s_coord.errors import ConfigError
-from p2s_coord.routing import RouteResult, route_documents, validate_profile_evidence
+from p2s_coord.routing import (
+    RouteResult,
+    _glob_matches,
+    route_documents,
+    validate_profile_evidence,
+)
 
 
 def _config(*routes):
@@ -121,6 +126,24 @@ def test_glob_stars_respect_path_segments_and_globstar_is_recursive() -> None:
     )
 
     assert result.read_now == ("docs/recursive.md",)
+
+
+@pytest.mark.parametrize(
+    ("path", "glob", "expected"),
+    [
+        ("", "", True),
+        ("file.py", "", False),
+        ("", "*", False),
+        ("file.py", "*", True),
+        ("dir/file.py", "*", False),
+        ("", "**", True),
+        ("dir/file.py", "**", True),
+        ("", "**/**", True),
+        ("dir/file.py", "**/**", True),
+    ],
+)
+def test_segment_glob_truth_table(path, glob, expected) -> None:
+    assert _glob_matches(path, glob) is expected
 
 
 def test_globstar_matches_a_path_with_more_segments_than_recursion_limit() -> None:

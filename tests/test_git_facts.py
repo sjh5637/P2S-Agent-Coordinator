@@ -108,3 +108,25 @@ def test_git_facts_private_exclusions_are_case_insensitive(
 
     assert private_relative not in rendered
     assert public_name in rendered
+
+
+def test_git_facts_forces_status_color_off(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git(git_repo, "config", "color.status", "always")
+    (git_repo / "README.md").write_text("changed\n", encoding="utf-8")
+    original_run = __import__("subprocess").run
+    calls: list[tuple[str, ...]] = []
+
+    def recording_run(args: list[str], **kwargs: object):
+        calls.append(tuple(args))
+        return original_run(args, **kwargs)
+
+    monkeypatch.setattr("p2s_coord.git_facts.subprocess.run", recording_run)
+    facts = collect_git_facts(git_repo)
+
+    assert "\x1b" not in "\n".join(facts.status_lines)
+    status_args = next(args for args in calls if "status" in args)
+    assert ("-c", "color.status=false") in tuple(
+        zip(status_args, status_args[1:], strict=False)
+    )

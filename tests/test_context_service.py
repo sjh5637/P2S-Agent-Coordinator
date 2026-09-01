@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from conftest import git
 from p2s_coord.config import default_config
 from p2s_coord.context_service import build_context
 from p2s_coord.errors import ConfigError, GitError
@@ -55,12 +56,23 @@ def test_context_lists_root_instructions_without_reading_their_bodies(git_repo: 
 def test_context_is_utf8_bounded_deterministic_and_marks_multibyte_truncation(git_repo: Path) -> None:
     config = default_config()
     config["rootInstructionPaths"] = [f"docs/{'가' * 5000}.md"]
+    (git_repo / "README.md").write_text("dirty\n", encoding="utf-8")
+    write_active(
+        git_repo,
+        [active_record(7, work_key="WK-required", scope=["src/required.py"])],
+    )
+    head = git(git_repo, "rev-parse", "HEAD")
 
     first = build_context(git_repo, config)
     second = build_context(git_repo, config)
     assert first == second
     assert len(first) <= 8192
-    assert first.decode("utf-8").endswith("\n...[TRUNCATED]\n")
+    text = first.decode("utf-8")
+    assert "...[TRUNCATED]" in text
+    assert "READ ALWAYS\n" in text
+    assert f"HEAD\n{head}" in text
+    assert "GIT STATUS\n-  M README.md" in text
+    assert "ACTIVE WORK\n- WK-required | active | owner: agent-7" in text
 
 
 def test_context_reports_dirty_status_and_caps_it_at_forty(git_repo: Path) -> None:
@@ -215,3 +227,31 @@ def test_context_case_insensitive_private_status_does_not_consume_public_cap(
     assert public_name in status
     assert "Agent-Coordination" not in status
     assert "agent_work_log.md" not in status
+
+
+@pytest.mark.parametrize("linked_parent", [False, True])
+def test_context_rejects_handoff_symlink_or_linked_parent_escape(
+    git_repo: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    linked_parent: bool,
+) -> None:
+    external = tmp_path_factory.mktemp("external-handoff")
+    secret = external / "WK-link.md"
+    secret.write_text("EXTERNAL-HANDOFF-SECRET", encoding="utf-8")
+    coordination = git_repo / ".agent-coordination"
+    coordination.mkdir()
+    if linked_parent:
+        link = coordination / "handoffs"
+        target = external
+    else:
+        handoffs = coordination / "handoffs"
+        handoffs.mkdir()
+        link = handoffs / "WK-link.md"
+        target = secret
+    try:
+        link.symlink_to(target, target_is_directory=linked_parent)
+    except (NotImplementedError, OSError) as error:
+        pytest.skip(f"symlinks unavailable on this host: {error}")
+
+    with pytest.raises(ConfigError, match="unsafe handoff"):
+        build_context(git_repo, default_config(), work_key="WK-link")

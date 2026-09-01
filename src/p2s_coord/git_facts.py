@@ -26,7 +26,16 @@ class GitFacts:
 def _git(repo: Path, *args: str) -> str:
     try:
         completed = subprocess.run(
-            ["git", "-C", str(repo), "-c", "core.quotepath=false", *args],
+            [
+                "git",
+                "-C",
+                str(repo),
+                "-c",
+                "core.quotepath=false",
+                "-c",
+                "color.status=false",
+                *args,
+            ],
             check=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

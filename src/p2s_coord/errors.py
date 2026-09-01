@@ -6,6 +6,10 @@ class ConfigError(P2SError):
     pass
 
 
+class GitError(P2SError):
+    pass
+
+
 class ConflictError(P2SError):
     exit_code = 1
 

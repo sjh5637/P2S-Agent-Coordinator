@@ -1,0 +1,174 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from p2s_coord.config import default_config
+from p2s_coord.context_service import build_context
+from p2s_coord.errors import ConfigError, GitError
+
+
+NOW = "2026-09-01T00:00:00Z"
+
+
+def active_record(number: int, *, work_key: str | None = None, scope: list[str] | None = None, summary: str | None = None) -> dict[str, object]:
+    return {
+        "workKey": work_key or f"WK-{number}", "lifecycleState": "active",
+        "verificationResult": "unverified", "owner": f"agent-{number}",
+        "scope": scope or [f"src/{number}.py"], "baseHead": "abc123",
+        "claimedAt": NOW, "updatedAt": NOW,
+        "expiresAt": "2026-09-01T01:00:00Z",
+        "summary": summary or f"work {number}",
+        "itemCounts": {"total": number, "terminal": 0},
+    }
+
+
+def write_active(repo: Path, records: list[dict[str, object]]) -> Path:
+    path = repo / ".agent-coordination" / "runtime" / "active.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"records": records}), encoding="utf-8")
+    return path
+
+
+def decoded_context(repo: Path, config: dict[str, object], **kwargs: object) -> str:
+    payload = build_context(repo, config, **kwargs)
+    assert isinstance(payload, bytes)
+    return payload.decode("utf-8")
+
+
+def test_context_lists_root_instructions_without_reading_their_bodies(git_repo: Path) -> None:
+    config = default_config()
+    config["rootInstructionPaths"] = ["AGENTS.md", "docs/팀.md"]
+    (git_repo / "AGENTS.md").write_text("ROOT-BODY-SECRET", encoding="utf-8")
+    (git_repo / "docs").mkdir()
+    (git_repo / "docs" / "팀.md").write_text("OTHER-SECRET", encoding="utf-8")
+
+    text = decoded_context(git_repo, config)
+    assert "READ ALWAYS\n- AGENTS.md\n- docs/팀.md" in text
+    assert "ROOT-BODY-SECRET" not in text
+    assert "OTHER-SECRET" not in text
+    assert "\nHEAD\n" in text
+    assert "\nGIT STATUS\n" in text
+    assert "\nACTIVE WORK\n" in text
+
+
+def test_context_is_utf8_bounded_deterministic_and_marks_multibyte_truncation(git_repo: Path) -> None:
+    config = default_config()
+    config["rootInstructionPaths"] = [f"docs/{'가' * 5000}.md"]
+
+    first = build_context(git_repo, config)
+    second = build_context(git_repo, config)
+    assert first == second
+    assert len(first) <= 8192
+    assert first.decode("utf-8").endswith("\n...[TRUNCATED]\n")
+
+
+def test_context_reports_dirty_status_and_caps_it_at_forty(git_repo: Path) -> None:
+    for number in range(45):
+        (git_repo / f"dirty-{number:02}.txt").write_text("x", encoding="utf-8")
+
+    text = decoded_context(git_repo, default_config())
+    status = text.split("GIT STATUS\n", 1)[1].split("\nACTIVE WORK", 1)[0]
+    assert len([line for line in status.splitlines() if line.startswith("- ")]) == 40
+    assert "dirty-00.txt" in status
+
+
+def test_context_caps_active_work_and_summary_and_never_shows_owner_tokens(git_repo: Path) -> None:
+    summary = "가" * 120
+    write_active(git_repo, [active_record(number, summary=summary) for number in range(20)])
+    private = git_repo / ".agent-coordination" / "runtime" / "claims" / "private.json"
+    private.parent.mkdir(parents=True)
+    private.write_text('{"ownerToken":"NEVER-LEAK"}', encoding="utf-8")
+
+    text = decoded_context(git_repo, default_config())
+    active = text.split("ACTIVE WORK\n", 1)[1]
+    assert len([line for line in active.splitlines() if line.startswith("- WK-")]) == 20
+    assert summary in active
+    assert "NEVER-LEAK" not in text
+
+
+def test_context_filters_active_records_by_normalized_case_aware_scope(git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_active(git_repo, [
+        active_record(1, scope=["src/feature"]),
+        active_record(2, scope=["docs/guide.md"]),
+    ])
+    monkeypatch.setattr("p2s_coord.context_service._default_case_insensitive", lambda: True)
+
+    text = decoded_context(git_repo, default_config(), paths=[r"SRC\FEATURE\file.py"])
+    assert "WK-1" in text
+    assert "WK-2" not in text
+
+
+@pytest.mark.parametrize("work_key", ["../escape", "a/b", r"a\\b", ".", "..", "", "key with space"])
+def test_context_rejects_unsafe_work_keys(git_repo: Path, work_key: str) -> None:
+    with pytest.raises(ConfigError, match="Work-Key"):
+        build_context(git_repo, default_config(), work_key=work_key)
+
+
+def test_context_filters_exact_work_key_and_reads_only_its_handoff(git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_active(git_repo, [active_record(1, work_key="WK-1"), active_record(2, work_key="WK-10")])
+    handoffs = git_repo / ".agent-coordination" / "handoffs"
+    handoffs.mkdir(parents=True)
+    selected = handoffs / "WK-1.md"
+    selected.write_text("selected " + "눈" * 3000, encoding="utf-8")
+    unrelated = handoffs / "WK-10.md"
+    unrelated.write_text("UNRELATED-HANDOFF-SECRET", encoding="utf-8")
+    original = Path.open
+    reads: list[Path] = []
+
+    def monitored(path: Path, *args: object, **kwargs: object):
+        reads.append(path)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", monitored)
+    text = decoded_context(git_repo, default_config(), work_key="WK-1")
+    active = text.split("ACTIVE WORK\n", 1)[1].split("\n\nHANDOFF", 1)[0]
+    assert "WK-1" in active
+    assert "WK-10" not in active
+    assert "selected" in text
+    assert "UNRELATED-HANDOFF-SECRET" not in text
+    assert ".agent-coordination/handoffs/WK-10.md" not in text
+    assert selected in reads
+    assert unrelated not in reads
+    handoff_text = text.split("HANDOFF WK-1\n", 1)[1]
+    assert len(handoff_text.encode("utf-8")) <= 2048
+
+
+def test_plain_context_does_not_read_forbidden_coordination_or_instruction_files(git_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = default_config()
+    config["rootInstructionPaths"] = ["AGENTS.md"]
+    active_path = write_active(git_repo, [active_record(1)])
+    forbidden = [
+        git_repo / "AGENTS.md",
+        git_repo / "AGENT_WORK_LOG.md",
+        git_repo / ".agent-coordination" / "handoffs" / "other.md",
+        git_repo / ".agent-coordination" / "archive" / "old.md",
+        git_repo / ".agent-coordination" / "runtime" / "claims" / "private.json",
+    ]
+    for path in forbidden:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("FORBIDDEN-SECRET", encoding="utf-8")
+    original = Path.open
+
+    def guarded(path: Path, *args: object, **kwargs: object):
+        if path in forbidden:
+            raise AssertionError(f"forbidden read: {path}")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", guarded)
+    text = decoded_context(git_repo, config)
+    assert "FORBIDDEN-SECRET" not in text
+    assert "AGENT_WORK_LOG.md" not in text
+    assert ".agent-coordination/handoffs/other.md" not in text
+    assert ".agent-coordination/archive/old.md" not in text
+    assert ".agent-coordination/runtime/claims/private.json" not in text
+    assert active_path.exists()
+
+
+def test_context_missing_handoff_is_okay_and_git_failure_is_controlled(git_repo: Path, tmp_path_factory: pytest.TempPathFactory) -> None:
+    assert "HANDOFF WK-missing" not in decoded_context(
+        git_repo, default_config(), work_key="WK-missing"
+    )
+    non_repo = tmp_path_factory.mktemp("not-a-repository")
+    with pytest.raises(GitError, match="Unable to read Git facts"):
+        build_context(non_repo, default_config())

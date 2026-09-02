@@ -16,6 +16,31 @@ from p2s_coord.atomic import (
 from p2s_coord.errors import ConflictError
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows-specific durability contract")
+def test_windows_atomic_write_reports_parent_metadata_flush_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import ctypes
+    import p2s_coord.atomic as atomic
+
+    target = tmp_path / "state.txt"
+
+    def fail_flush(handle: int) -> int:
+        ctypes.set_last_error(5)
+        return 0
+
+    monkeypatch.setattr(atomic._kernel32, "FlushFileBuffers", fail_flush)
+
+    with pytest.raises(
+        OSError, match="unable to durably publish directory metadata"
+    ) as error:
+        atomic_write_text(target, "replacement")
+
+    assert error.value.errno == 5
+    assert target.read_text(encoding="utf-8") == "replacement"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
 def test_atomic_write_json_replaces_existing_file_without_temp_files(tmp_path: Path) -> None:
     target = tmp_path / "state" / "plan.json"
     target.parent.mkdir()

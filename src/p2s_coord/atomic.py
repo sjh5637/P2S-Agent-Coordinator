@@ -204,7 +204,7 @@ if os.name == "nt":
     def _win_open_parent(parent: Path) -> int:
         handle = _kernel32.CreateFileW(
             str(parent),
-            _FILE_READ_ATTRIBUTES,
+            _GENERIC_WRITE | _FILE_READ_ATTRIBUTES,
             _SHARE_ALL,
             None,
             _OPEN_EXISTING,
@@ -327,7 +327,8 @@ if os.name == "nt":
             if exclusive:
                 _win_delete_handle(native_handle)
             temporary_live = False
-            _kernel32.FlushFileBuffers(parent_handle)
+            if not _kernel32.FlushFileBuffers(parent_handle):
+                raise _win_error("unable to durably publish directory metadata")
             if validate is not None:
                 validate()
         finally:

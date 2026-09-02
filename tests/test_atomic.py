@@ -12,6 +12,8 @@ from p2s_coord.atomic import (
     create_json_exclusive,
     create_text_exclusive,
     exclusive_lock,
+    recoverable_lock,
+    unlink_if_unchanged,
 )
 from p2s_coord.errors import ConflictError
 
@@ -176,6 +178,74 @@ def test_exclusive_lock_cleans_up_after_body_error(tmp_path: Path) -> None:
         with exclusive_lock(lock):
             raise RuntimeError("boom")
     assert not lock.exists()
+
+
+def test_recoverable_lock_reuses_stale_file_and_reports_live_contention(
+    tmp_path: Path,
+) -> None:
+    lock = tmp_path / "recoverable.lock"
+    lock.write_text("stale", encoding="utf-8")
+    with recoverable_lock(lock):
+        with pytest.raises(ConflictError, match="state lock is busy"):
+            with recoverable_lock(lock):
+                pass
+    assert lock.exists()
+    with recoverable_lock(lock):
+        pass
+
+
+def test_recoverable_lock_rejects_hardlink_without_modifying_source(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_bytes(b"")
+    lock = tmp_path / "linked.lock"
+    try:
+        os.link(outside, lock)
+    except OSError:
+        pytest.skip("hardlink creation unavailable")
+    with pytest.raises(OSError, match="single-link"):
+        with recoverable_lock(lock):
+            pass
+    assert outside.read_bytes() == b""
+
+
+def test_unlink_if_unchanged_deletes_only_expected_identity(tmp_path: Path) -> None:
+    target = tmp_path / "target.txt"
+    target.write_text("first", encoding="utf-8")
+    expected = target.stat()
+    replacement = tmp_path / "replacement.txt"
+    replacement.write_text("second", encoding="utf-8")
+    os.replace(replacement, target)
+    with pytest.raises(OSError, match="identity changed"):
+        unlink_if_unchanged(target, expected)
+    assert target.read_text(encoding="utf-8") == "second"
+    current = target.stat()
+    unlink_if_unchanged(target, current)
+    assert not target.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX quarantine race contract")
+def test_posix_unlink_quarantine_restores_racing_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target.txt"
+    target.write_text("expected", encoding="utf-8")
+    expected = target.stat()
+    replacement = tmp_path / "replacement.txt"
+    replacement.write_text("replacement", encoding="utf-8")
+    original = os.rename
+    raced = False
+    def race(source, destination, *args, **kwargs):
+        nonlocal raced
+        if source == target.name and str(destination).endswith(".delete") and not raced:
+            raced = True
+            os.replace(replacement, target)
+        return original(source, destination, *args, **kwargs)
+    monkeypatch.setattr(os, "rename", race)
+    with pytest.raises(OSError, match="during quarantine"):
+        unlink_if_unchanged(target, expected)
+    assert target.read_text(encoding="utf-8") == "replacement"
 
 
 def _replace_directory_with_link(directory: Path, parked: Path, external: Path) -> None:

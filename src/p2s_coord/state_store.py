@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .atomic import atomic_write_json, exclusive_lock
+from .atomic import atomic_write_json, recoverable_lock as exclusive_lock
 from .errors import ConfigError, ConflictError
 from .paths import normalize_repo_path
 

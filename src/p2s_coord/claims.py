@@ -10,7 +10,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .atomic import atomic_write_json, create_json_exclusive, exclusive_lock
+from .atomic import (
+    atomic_write_json,
+    create_json_exclusive,
+    recoverable_lock as exclusive_lock,
+)
 from .errors import ConfigError, ConflictError, StateConsistencyError
 from .paths import normalize_repo_path, paths_overlap
 from .state_store import ACTIVE_RECORD_LIMIT, ActiveIndexStore

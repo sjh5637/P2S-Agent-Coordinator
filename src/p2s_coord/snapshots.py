@@ -21,6 +21,7 @@ _PUBLIC_PATHS = (
     ":(top,icase,exclude).agent-coordination/handoffs/**",
     ":(top,icase,exclude).agent-coordination/archive",
     ":(top,icase,exclude).agent-coordination/archive/**",
+    ":(top,icase,exclude).agent-coordination/ledger.md",
     ":(top,icase,exclude)AGENT_WORK_LOG.md",
 )
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)

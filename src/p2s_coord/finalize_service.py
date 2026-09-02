@@ -6,13 +6,17 @@ import hashlib
 import json
 import os
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
-import stat
 from typing import Any, Callable
 
-from .atomic import atomic_write_text, create_text_exclusive, exclusive_lock
+from .atomic import (
+    atomic_write_text,
+    create_text_exclusive,
+    recoverable_lock,
+    unlink_if_unchanged,
+)
 from .config import load_config
 from .context_service import _validated_work_key
 from .errors import ConfigError, ConflictError
@@ -26,8 +30,8 @@ from .handoff_service import (
 )
 from .paths import normalize_repo_path, paths_overlap
 from .routing import validate_profile_evidence
-from .snapshots import _file_hash, _git, _repository_root
-from .state_store import ActiveIndexStore
+from .snapshots import _repository_root, capture_snapshot
+from .state_store import ACTIVE_RECORD_LIMIT, ActiveIndexStore
 
 
 TERMINAL_ITEM_RESULTS = {"complete", "accepted-no-change", "superseded"}
@@ -35,7 +39,7 @@ _FINAL_RESULTS = TERMINAL_ITEM_RESULTS | {"partial"}
 _MEMORY_DISPOSITIONS = {"updated", "not-required", "failed"}
 _DURABLE_REASONS = {
     "architecture", "data-contract", "security-rule",
-    "durable-user-decision", "persistent-risk",
+    "durable-user-decision", "project-rule", "persistent-risk",
 }
 _MAX_HANDOFF_BYTES = 1024 * 1024
 _MAX_EVIDENCE_BYTES = 1024 * 1024
@@ -43,7 +47,9 @@ _MAX_LEDGER_BYTES = 1024 * 1024
 _MAX_ITEMS = 256
 _MAX_FILES = 4096
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
+_ARCHIVE_MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])\Z")
 _LEDGER_HEADER = "# P2S Coordination Ledger\n\n| Timestamp | Event | Details |\n| --- | --- | --- |\n"
+_FROM_ISOFORMAT = datetime.fromisoformat
 _HANDOFF_BASE_KEYS = {
     "schemaVersion", "workKey", "recordedAt", "lifecycle",
     "verificationResult", "items", "tests", "risks", "documentImpact",
@@ -60,6 +66,7 @@ class ConsumeResult:
     metadata: dict[str, object]
     snapshot_matches: bool
     changed_paths: tuple[str, ...]
+    head_matches: bool
 
 
 def _json(raw: bytes, field: str, *, reject_duplicates: bool = False) -> object:
@@ -83,10 +90,16 @@ def _json(raw: bytes, field: str, *, reject_duplicates: bool = False) -> object:
         raise ConfigError(f"invalid {field} JSON") from error
 
 
-def _read_handoff(root: Path, key: str) -> tuple[dict[str, object], str, Path]:
+def _read_handoff(
+    root: Path, key: str
+) -> tuple[dict[str, object], str, Path, os.stat_result]:
     path = root / ".agent-coordination" / "handoffs" / f"{key}.md"
     try:
+        before = path.lstat()
         raw = _read_regular_bounded(path, _MAX_HANDOFF_BYTES, "handoff")
+        after = path.lstat()
+        if _stat_identity(before) != _stat_identity(after):
+            raise OSError("handoff identity changed while reading")
         text = raw.decode("utf-8")
         if not text.startswith("---\n"):
             raise ValueError("missing frontmatter")
@@ -129,7 +142,7 @@ def _read_handoff(root: Path, key: str) -> tuple[dict[str, object], str, Path]:
         raise ConfigError("handoff verification profile fields conflict")
     if not isinstance(first_profile if first_profile is not None else legacy_profile, str):
         raise ConfigError("handoff verification profile is invalid")
-    return metadata, body, path
+    return metadata, body, path, before
 
 
 def _private_path(relative: str) -> bool:
@@ -171,23 +184,36 @@ def _snapshot_files(root: Path, metadata: dict[str, object]) -> tuple[dict[str, 
     return result, head
 
 
+def _consume_metadata(root: Path, metadata: dict[str, object]) -> ConsumeResult:
+    files, snapshot_head = _snapshot_files(root, metadata)
+    current = capture_snapshot(root)
+    current_files = current["files"]
+    changed = tuple(
+        sorted(
+            relative
+            for relative in set(files) | set(current_files)
+            if files.get(relative) != current_files.get(relative)
+        )
+    )
+    handoff_head = metadata.get("handoffHead")
+    if not isinstance(handoff_head, str) or not handoff_head:
+        raise ConfigError("handoffHead is invalid")
+    head_matches = current["head"] == snapshot_head == handoff_head
+    return ConsumeResult(
+        metadata,
+        not changed and head_matches,
+        changed,
+        head_matches,
+    )
+
+
 def consume(repo: Path, work_key: str) -> ConsumeResult:
     key = _validated_work_key(work_key)
     if key is None:
         raise ConfigError("Work-Key must be a safe identifier")
     root = _repository_root(Path(repo))
-    metadata, _, _ = _read_handoff(root, key)
-    files, snapshot_head = _snapshot_files(root, metadata)
-    changed = tuple(sorted(relative for relative, record in files.items() if _file_hash(root, relative) != record["sha256"]))
-    current_head = _git(root, "rev-parse", "HEAD", max_output=256).decode("ascii", errors="strict").strip()
-    handoff_head = metadata.get("handoffHead")
-    if not isinstance(handoff_head, str) or not handoff_head:
-        raise ConfigError("handoffHead is invalid")
-    return ConsumeResult(
-        metadata,
-        not changed and current_head == snapshot_head == handoff_head,
-        changed,
-    )
+    metadata, _, _, _ = _read_handoff(root, key)
+    return _consume_metadata(root, metadata)
 
 
 def memory_required(metadata: dict[str, object]) -> bool:
@@ -227,6 +253,20 @@ def _render(metadata: dict[str, object], body: str) -> str:
 def _fingerprint(key: str, verification: str, memory: str, evidence_data: dict[str, object]) -> str:
     payload = {"workKey": key, "verification": verification, "memoryDisposition": memory, "evidence": evidence_data}
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _artifact_fingerprint(metadata: dict[str, object], body: str) -> str:
+    canonical = dict(metadata)
+    canonical.pop("finalizeFingerprint", None)
+    canonical.pop("finalizedAt", None)
+    payload = {"metadata": canonical, "body": body}
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _validate_directories(paths: tuple[Path, ...], expected: tuple[tuple[int, int, int], ...]) -> None:
@@ -280,24 +320,105 @@ def _append_ledger(path: Path, row: str, key: str, fingerprint: str, validate: C
         raise ConfigError("unable to update ledger") from error
 
 
-def _archive_metadata(path: Path, key: str) -> dict[str, object]:
+def _read_archive(path: Path, key: str) -> tuple[dict[str, object], str]:
     try:
         raw = _read_regular_bounded(path, _MAX_HANDOFF_BYTES, "archive")
         text = raw.decode("utf-8")
         if not text.startswith("---\n"):
             raise ValueError("missing frontmatter")
-        front, _ = text[4:].split("\n---\n", 1)
+        front, body = text[4:].split("\n---\n", 1)
         data = _json(front.encode("utf-8"), "archive")
-    except (OSError, OverflowError, UnicodeError, ValueError) as error:
+    except (ConfigError, OSError, OverflowError, UnicodeError, ValueError) as error:
         raise ConflictError("existing archive conflicts with finalization") from error
     if not isinstance(data, dict) or data.get("workKey") != key:
         raise ConflictError("existing archive conflicts with finalization")
-    return data
+    expected = _HANDOFF_BASE_KEYS | _HANDOFF_FINAL_KEYS
+    if "verificationProfile" in data:
+        expected = (expected - {"profile"}) | {"verificationProfile"}
+    if set(data) != expected or data.get("lifecycle") != "archived":
+        raise ConflictError("existing archive conflicts with finalization")
+    if _canonical_timestamp(data.get("finalizedAt")) is None:
+        raise ConflictError("existing archive conflicts with finalization")
+    return data, body
 
 
-def _update_active(root: Path, key: str, lifecycle: str | None, verification: str, items: list[dict[str, object]], timestamp: str) -> None:
+def _canonical_timestamp(value: object) -> str | None:
+    if not isinstance(value, str) or not value.endswith("Z") or any(
+        ord(character) < 32 for character in value
+    ):
+        return None
+    try:
+        parsed = _FROM_ISOFORMAT(value[:-1] + "+00:00")
+    except ValueError:
+        return None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        return None
+    canonical = parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
+    return value if value == canonical else None
+
+
+def _safe_ledger_archive(root: Path, key: str, line: str) -> Path:
+    marker = "archive="
+    if marker not in line:
+        raise ConflictError("ledger archive path is missing")
+    relative = line.split(marker, 1)[1].split(";", 1)[0]
+    windows = PureWindowsPath(relative)
+    parts = PurePosixPath(relative).parts
+    if (
+        not relative
+        or chr(92) in relative
+        or PurePosixPath(relative).is_absolute()
+        or windows.drive
+        or windows.root
+        or ".." in parts
+        or len(parts) != 4
+        or parts[:2] != (".agent-coordination", "archive")
+        or not _ARCHIVE_MONTH.fullmatch(parts[2])
+        or parts[3] != f"{key}.md"
+        or normalize_repo_path(root, relative, False) != relative
+    ):
+        raise ConflictError("ledger archive path is unsafe")
+    return root.joinpath(*parts)
+
+
+def _existing_archives(root: Path, key: str) -> list[Path]:
+    archive_root = root / ".agent-coordination" / "archive"
+    if not archive_root.exists():
+        return []
+    _directory_identity(archive_root)
+    matches: list[Path] = []
+    try:
+        children = list(archive_root.iterdir())
+    except OSError as error:
+        raise ConfigError("unable to inspect archive") from error
+    if len(children) > _MAX_FILES:
+        raise ConfigError("archive has too many month directories")
+    for child in children:
+        if not _ARCHIVE_MONTH.fullmatch(child.name):
+            continue
+        _directory_identity(child)
+        candidate = child / f"{key}.md"
+        if candidate.exists():
+            matches.append(candidate)
+    if len(matches) > 1:
+        raise ConflictError("multiple archives conflict with finalization")
+    return matches
+
+
+def _update_active(
+    root: Path,
+    key: str,
+    lifecycle: str | None,
+    verification: str,
+    items: list[dict[str, object]],
+    timestamp: str,
+    *,
+    claimless_metadata: dict[str, object] | None = None,
+    summary: str = "",
+    ttl_minutes: int = 120,
+) -> None:
     store = ActiveIndexStore(root)
-    with exclusive_lock(store.lock_path):
+    with recoverable_lock(store.lock_path):
         records = store.load()
         found = False
         updated: list[dict[str, Any]] = []
@@ -313,19 +434,45 @@ def _update_active(root: Path, key: str, lifecycle: str | None, verification: st
                 record["updatedAt"] = timestamp
                 record["itemCounts"] = {"total": len(items), "terminal": terminal_count}
             updated.append(record)
+        if lifecycle is not None and not found:
+            if claimless_metadata is None:
+                raise ConflictError("active index no longer contains Work-Key")
+            if len(updated) >= ACTIVE_RECORD_LIMIT:
+                raise ConflictError("active index is limited to 20 records")
+            snapshot_files = dict(dict(claimless_metadata["snapshot"])["files"])
+            scope = sorted(snapshot_files) or ["."]
+            scope = [normalize_repo_path(root, path, store.case_insensitive) for path in scope]
+            expires = (
+                _FROM_ISOFORMAT(timestamp.replace("Z", "+00:00"))
+                + timedelta(minutes=ttl_minutes)
+            ).isoformat().replace("+00:00", "Z")
+            updated.append({
+                "workKey": key,
+                "lifecycleState": lifecycle,
+                "verificationResult": verification,
+                "owner": "claimless",
+                "scope": scope,
+                "baseHead": str(claimless_metadata["baseHead"]),
+                "claimedAt": timestamp,
+                "expiresAt": expires,
+                "updatedAt": timestamp,
+                "summary": (summary.strip() or key)[:120],
+                "itemCounts": {"total": len(items), "terminal": terminal_count},
+            })
         try:
             store.replace(updated, locked=True)
         except OSError as error:
             raise ConfigError("unable to update active index") from error
 
 
-def _remove_handoff(path: Path, expected: os.stat_result) -> None:
+def _remove_handoff(
+    path: Path,
+    expected: os.stat_result,
+    validate: Callable[[], None] | None = None,
+) -> None:
     try:
         _reject_linked_components(path, "handoff")
-        current = path.lstat()
-        if _stat_identity(current) != _stat_identity(expected) or not stat.S_ISREG(current.st_mode):
-            raise ConflictError("handoff changed before removal")
-        path.unlink()
+        unlink_if_unchanged(path, expected, validate=validate)
     except FileNotFoundError:
         return
     except ConflictError:
@@ -334,24 +481,134 @@ def _remove_handoff(path: Path, expected: os.stat_result) -> None:
         raise ConfigError("unable to remove finalized handoff") from error
 
 
-def _retry_terminal(root: Path, key: str, fingerprint: str) -> bool:
+def _retry_terminal(
+    root: Path,
+    key: str,
+    verification: str,
+    memory_disposition: str,
+    evidence_data: dict[str, object],
+) -> tuple[dict[str, object], str] | None:
     ledger = root / ".agent-coordination" / "ledger.md"
     text = _ledger_text(ledger)
     matches = [line for line in text.splitlines() if f"Work-Key={key};" in line]
     if not matches:
-        return False
-    if len(matches) != 1 or f"evidence={fingerprint}" not in matches[0]:
+        return None
+    if len(matches) != 1:
         raise ConflictError("ledger already contains conflicting Work-Key")
-    marker = "archive="
-    relative = matches[0].split(marker, 1)[1].split(";", 1)[0]
-    if not relative.startswith(".agent-coordination/archive/") or ".." in PurePosixPath(relative).parts:
-        raise ConflictError("ledger archive path is unsafe")
-    archive = root.joinpath(*PurePosixPath(relative).parts)
-    metadata = _archive_metadata(archive, key)
-    if metadata.get("finalizeFingerprint") != fingerprint:
+    archive = _safe_ledger_archive(root, key, matches[0])
+    metadata, body = _read_archive(archive, key)
+    fingerprint = _validate_archive_request(
+        metadata, body, verification, memory_disposition, evidence_data
+    )
+    if f"evidence={fingerprint}" not in matches[0]:
         raise ConflictError("existing archive conflicts with finalization")
-    _update_active(root, key, None, str(metadata.get("verificationResult")), list(metadata.get("items", [])), str(metadata.get("finalizedAt")))
-    return True
+    return metadata, body
+
+
+def _archive_matches_handoff(
+    archive: dict[str, object],
+    archive_body: str,
+    handoff: dict[str, object],
+    handoff_body: str,
+) -> bool:
+    if archive_body != handoff_body:
+        return False
+    ignored = {
+        "lifecycle", "verificationResult", "items",
+        "memoryDisposition", "evidence", "finalizedAt", "finalizeFingerprint",
+    }
+    if any(
+        archive.get(field) != value
+        for field, value in handoff.items()
+        if field not in ignored
+    ):
+        return False
+    archive_items = archive.get("items")
+    handoff_items = handoff.get("items")
+    if not isinstance(archive_items, list) or not isinstance(handoff_items, list):
+        return False
+    def stable(items: list[object]) -> list[dict[str, object]]:
+        result: list[dict[str, object]] = []
+        for item in items:
+            if not isinstance(item, dict):
+                return []
+            value = dict(item)
+            value.pop("verification", None)
+            result.append(value)
+        return result
+    return stable(archive_items) == stable(handoff_items)
+
+
+def _validate_archive_request(
+    metadata: dict[str, object],
+    body: str,
+    verification: str,
+    memory_disposition: str,
+    evidence_data: dict[str, object],
+) -> str:
+    fingerprint = _artifact_fingerprint(metadata, body)
+    if (
+        metadata.get("finalizeFingerprint") != fingerprint
+        or metadata.get("verificationResult") != verification
+        or metadata.get("memoryDisposition") != memory_disposition
+        or metadata.get("evidence") != evidence_data
+    ):
+        raise ConflictError("existing archive conflicts with finalization")
+    return fingerprint
+
+
+def _validate_completion_evidence(
+    metadata: dict[str, object],
+    evidence_data: dict[str, object],
+    verification: str,
+    memory_disposition: str,
+    config: dict[str, object],
+) -> list[dict[str, object]]:
+    items = [dict(item) for item in metadata["items"]]
+    known = {str(item["id"]): item for item in items}
+    item_results = evidence_data["items"]
+    terminal = verification in TERMINAL_ITEM_RESULTS
+    for item_id, item_result in item_results.items():
+        if item_id not in known:
+            raise ConfigError(f"evidence contains unknown item: {item_id}")
+        if item_result not in TERMINAL_ITEM_RESULTS:
+            raise ConfigError("evidence item result must be terminal")
+        known[item_id]["verification"] = item_result
+    if terminal:
+        missing_required = sorted(
+            str(item["id"])
+            for item in items
+            if item.get("required", True) and item["id"] not in item_results
+        )
+        if missing_required:
+            raise ConfigError(
+                "required item evidence is missing: " + ", ".join(missing_required)
+            )
+        if any(
+            item.get("required", True)
+            and item.get("verification") not in TERMINAL_ITEM_RESULTS
+            for item in items
+        ):
+            raise ConfigError("required item is not terminal")
+    profile_name = metadata.get("profile", metadata.get("verificationProfile"))
+    profiles = config.get("verificationProfiles")
+    if not isinstance(profiles, dict) or profile_name not in profiles:
+        raise ConfigError("handoff verification profile does not exist")
+    profile_ok, failures = validate_profile_evidence(
+        profiles[profile_name], evidence_data["tests"]
+    )
+    if terminal and not profile_ok:
+        raise ConfigError(f"verification profile failed: {failures}")
+    if terminal and memory_required(metadata) and memory_disposition != "updated":
+        raise ConfigError("durable memory requires updated disposition")
+    return items
+
+
+def _require_archive_items(
+    metadata: dict[str, object], expected_items: list[dict[str, object]]
+) -> None:
+    if metadata.get("items") != expected_items:
+        raise ConflictError("archive item evidence conflicts with finalization")
 
 
 def finalize(
@@ -377,54 +634,128 @@ def finalize(
     if memory_disposition == "failed" and verification != "partial":
         raise ConfigError("failed memory disposition requires partial verification")
     evidence_data = _read_evidence(Path(evidence_path))
-    fingerprint = _fingerprint(key, verification, memory_disposition, evidence_data)
     root = _repository_root(Path(repo))
     coordination = root / ".agent-coordination"
+    handoffs = coordination / "handoffs"
     runtime = coordination / "runtime"
     locks = runtime / "locks"
-    for path in (coordination, runtime, locks):
+    for path in (coordination, handoffs, runtime, locks):
         try:
             path.mkdir(exist_ok=True)
         except OSError as error:
             raise ConfigError("unsafe coordination directory") from error
         _directory_identity(path)
-    lock_directories = (root, coordination, runtime, locks)
+    lock_directories = (root, coordination, handoffs, runtime, locks)
     lock_identities = tuple(_directory_identity(path) for path in lock_directories)
     validate_lock = lambda: _validate_directories(lock_directories, lock_identities)
     lock = locks / "finalize.lock"
-    with exclusive_lock(lock, validate=validate_lock):
-        handoff_path = coordination / "handoffs" / f"{key}.md"
+    handoff_lock = locks / f"handoff-{key}.lock"
+    with recoverable_lock(
+        handoff_lock, validate=validate_lock
+    ), recoverable_lock(lock, validate=validate_lock):
+        config = load_config(coordination / "config.json")
+        handoff_path = handoffs / f"{key}.md"
         if not handoff_path.exists():
-            if verification == "partial" or not _retry_terminal(root, key, fingerprint):
+            recovered = None if verification == "partial" else _retry_terminal(
+                root, key, verification, memory_disposition, evidence_data
+            )
+            if recovered is None:
                 raise ConfigError("selected handoff does not exist")
+            recovered_metadata, _ = recovered
+            recovered_items = _validate_completion_evidence(
+                recovered_metadata,
+                evidence_data,
+                verification,
+                memory_disposition,
+                config,
+            )
+            _require_archive_items(recovered_metadata, recovered_items)
+            _update_active(
+                root,
+                key,
+                None,
+                verification,
+                recovered_items,
+                str(recovered_metadata["finalizedAt"]),
+            )
             return
-        result = consume(root, key)
-        metadata, body, handoff_path = _read_handoff(root, key)
-        handoff_stat = handoff_path.lstat()
+        metadata, body, handoff_path, handoff_stat = _read_handoff(root, key)
+        items = _validate_completion_evidence(
+            metadata,
+            evidence_data,
+            verification,
+            memory_disposition,
+            config,
+        )
+        if verification in TERMINAL_ITEM_RESULTS:
+            recovered = _retry_terminal(
+                root, key, verification, memory_disposition, evidence_data
+            )
+            if recovered is not None:
+                recovered_metadata, recovered_body = recovered
+                _require_archive_items(recovered_metadata, items)
+                if not _archive_matches_handoff(
+                    recovered_metadata, recovered_body, metadata, body
+                ):
+                    raise ConflictError(
+                        "existing archive does not match current handoff"
+                    )
+                _update_active(
+                    root,
+                    key,
+                    None,
+                    verification,
+                    items,
+                    str(recovered_metadata["finalizedAt"]),
+                )
+                _remove_handoff(handoff_path, handoff_stat, validate_lock)
+                return
+            orphan_archives = _existing_archives(root, key)
+            if orphan_archives:
+                orphan = orphan_archives[0]
+                orphan_metadata, orphan_body = _read_archive(orphan, key)
+                fingerprint = _validate_archive_request(
+                    orphan_metadata,
+                    orphan_body,
+                    verification,
+                    memory_disposition,
+                    evidence_data,
+                )
+                _require_archive_items(orphan_metadata, items)
+                if not _archive_matches_handoff(
+                    orphan_metadata, orphan_body, metadata, body
+                ):
+                    raise ConflictError(
+                        "existing archive does not match current handoff"
+                    )
+                archived_at = str(orphan_metadata["finalizedAt"])
+                ledger, _, directories, identities = _output_paths(
+                    root, orphan.parent.name
+                )
+                validate_outputs = lambda: _validate_directories(
+                    directories, identities
+                )
+                relative = orphan.relative_to(root).as_posix()
+                row = _ledger_row(
+                    archived_at, key, verification, relative, fingerprint
+                )
+                _append_ledger(
+                    ledger, row, key, fingerprint, validate_outputs
+                )
+                _update_active(
+                    root,
+                    key,
+                    None,
+                    verification,
+                    items,
+                    archived_at,
+                )
+                _remove_handoff(handoff_path, handoff_stat, validate_lock)
+                return
+        result = _consume_metadata(root, metadata)
         if not result.snapshot_matches and verification != "partial":
             raise ConflictError("handoff snapshot differs from current repository")
-        items = [dict(item) for item in metadata["items"]]
-        known = {str(item["id"]): item for item in items}
-        item_results = evidence_data["items"]
-        for item_id, item_result in item_results.items():
-            if item_id not in known:
-                raise ConfigError(f"evidence contains unknown item: {item_id}")
-            if item_result not in TERMINAL_ITEM_RESULTS:
-                raise ConfigError("evidence item result must be terminal")
-            known[item_id]["verification"] = item_result
         terminal = verification in TERMINAL_ITEM_RESULTS
-        if terminal and any(item.get("required", True) and item.get("verification") not in TERMINAL_ITEM_RESULTS for item in items):
-            raise ConfigError("required item is not terminal")
-        profile_name = metadata.get("profile", metadata.get("verificationProfile"))
-        config = load_config(coordination / "config.json")
-        profiles = config.get("verificationProfiles")
-        if not isinstance(profiles, dict) or profile_name not in profiles:
-            raise ConfigError("handoff verification profile does not exist")
-        profile_ok, failures = validate_profile_evidence(profiles[profile_name], evidence_data["tests"])
-        if terminal and not profile_ok:
-            raise ConfigError(f"verification profile failed: {failures}")
-        if terminal and memory_required(metadata) and memory_disposition != "updated":
-            raise ConfigError("durable memory requires updated disposition")
         timestamp = datetime.now(UTC).isoformat().replace("+00:00", "Z")
         recorded = dict(metadata)
         recorded["items"] = items
@@ -432,15 +763,37 @@ def finalize(
         recorded["memoryDisposition"] = memory_disposition
         recorded["evidence"] = evidence_data
         recorded["finalizedAt"] = timestamp
-        recorded["finalizeFingerprint"] = fingerprint
         if verification == "partial":
             recorded["lifecycle"] = next_lifecycle
+            recorded["finalizeFingerprint"] = _artifact_fingerprint(recorded, body)
             handoff_directories = (root, coordination, handoff_path.parent)
             handoff_identities = tuple(
                 _directory_identity(path) for path in handoff_directories
             )
             validate_handoff = lambda: _validate_directories(
                 handoff_directories, handoff_identities
+            )
+            claimless = not metadata.get("claimScope") and metadata.get("claimOwner") is None
+            claim_policy = config.get("claimPolicy")
+            ttl_minutes = (
+                int(claim_policy.get("defaultTtlMinutes", 120))
+                if isinstance(claim_policy, dict)
+                else 120
+            )
+            summary = next(
+                (line.strip() for line in reversed(body.splitlines()) if line.strip()),
+                key,
+            )
+            _update_active(
+                root,
+                key,
+                next_lifecycle,
+                "partial",
+                items,
+                timestamp,
+                claimless_metadata=metadata if claimless else None,
+                summary=summary,
+                ttl_minutes=ttl_minutes,
             )
             try:
                 atomic_write_text(
@@ -450,13 +803,19 @@ def finalize(
                 )
             except OSError as error:
                 raise ConfigError("unable to update partial handoff") from error
-            _update_active(root, key, next_lifecycle, "partial", items, timestamp)
             return
         recorded["lifecycle"] = "archived"
+        fingerprint = _artifact_fingerprint(recorded, body)
+        recorded["finalizeFingerprint"] = fingerprint
         month = timestamp[:7]
         ledger, archive_month, directories, identities = _output_paths(root, month)
         validate_outputs = lambda: _validate_directories(directories, identities)
-        archive = archive_month / f"{key}.md"
+        existing_archives = _existing_archives(root, key)
+        archive = (
+            existing_archives[0]
+            if existing_archives
+            else archive_month / f"{key}.md"
+        )
         archive_text = _render(recorded, body)
         ledger_text = _ledger_text(ledger)
         ledger_matches = [
@@ -468,11 +827,11 @@ def finalize(
         ):
             raise ConflictError("ledger already contains conflicting Work-Key")
         if archive.exists():
-            existing = _archive_metadata(archive, key)
-            if existing.get("finalizeFingerprint") != fingerprint:
-                raise ConflictError("existing archive conflicts with finalization")
+            existing, existing_body = _read_archive(archive, key)
             archived_at = existing.get("finalizedAt")
-            if not isinstance(archived_at, str) or not archived_at:
+            expected = dict(recorded)
+            expected["finalizedAt"] = archived_at
+            if existing != expected or existing_body != body:
                 raise ConflictError("existing archive conflicts with finalization")
             timestamp = archived_at
         else:
@@ -486,4 +845,4 @@ def finalize(
         row = _ledger_row(timestamp, key, verification, relative, fingerprint)
         _append_ledger(ledger, row, key, fingerprint, validate_outputs)
         _update_active(root, key, None, verification, items, timestamp)
-        _remove_handoff(handoff_path, handoff_stat)
+        _remove_handoff(handoff_path, handoff_stat, validate_lock)

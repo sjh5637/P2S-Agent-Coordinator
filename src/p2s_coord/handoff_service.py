@@ -11,7 +11,11 @@ import stat
 import subprocess
 from typing import Any
 
-from .atomic import atomic_write_text, create_text_exclusive, exclusive_lock
+from .atomic import (
+    atomic_write_text,
+    create_text_exclusive,
+    recoverable_lock as exclusive_lock,
+)
 from .context_service import _validated_work_key
 from .errors import ConfigError, ConflictError
 from .models import VerificationResult

@@ -54,6 +54,88 @@ _MAX_REPORT_COLLECTION = 256
 _MAX_JSON_DEPTH = 64
 _MAX_JSON_INTEGER_DIGITS = 20
 _MAX_HANDOFF_BYTES = 1024 * 1024
+_READ_CHUNK_BYTES = 64 * 1024
+
+
+def _stat_identity(value: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (
+        value.st_dev,
+        value.st_ino,
+        stat.S_IFMT(value.st_mode),
+        value.st_size,
+        value.st_mtime_ns,
+    )
+
+
+def _parent_identities(path: Path) -> tuple[tuple[int, int, int], ...]:
+    identities: list[tuple[int, int, int]] = []
+    current = path.absolute().parent
+    while True:
+        current_stat = current.lstat()
+        if (
+            not stat.S_ISDIR(current_stat.st_mode)
+            or stat.S_ISLNK(current_stat.st_mode)
+            or bool(getattr(current_stat, "st_file_attributes", 0) & _REPARSE_POINT)
+            or current_stat.st_ino == 0
+        ):
+            raise OSError("unsafe parent binding")
+        identities.append(
+            (
+                current_stat.st_dev,
+                current_stat.st_ino,
+                stat.S_IFMT(current_stat.st_mode),
+            )
+        )
+        if current.parent == current:
+            break
+        current = current.parent
+    return tuple(identities)
+
+
+def _read_regular_bounded(path: Path, limit: int, field: str) -> bytes:
+    """Read at most limit+1 bytes from one identity-bound regular-file descriptor."""
+    _reject_linked_components(path, field)
+    parents_before = _parent_identities(path)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(path, flags)
+    try:
+        opened = os.fstat(descriptor)
+        path_stat = path.lstat()
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or not stat.S_ISREG(path_stat.st_mode)
+            or stat.S_ISLNK(path_stat.st_mode)
+            or bool(getattr(opened, "st_file_attributes", 0) & _REPARSE_POINT)
+            or bool(getattr(path_stat, "st_file_attributes", 0) & _REPARSE_POINT)
+            or _stat_identity(opened) != _stat_identity(path_stat)
+            or _parent_identities(path) != parents_before
+        ):
+            raise OSError("unsafe file binding")
+        before = _stat_identity(opened)
+        chunks: list[bytes] = []
+        total = 0
+        with os.fdopen(descriptor, "rb", closefd=False) as source:
+            while total <= limit:
+                chunk = source.read(min(_READ_CHUNK_BYTES, limit + 1 - total))
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                total += len(chunk)
+        if total > limit:
+            raise OverflowError("bounded input exceeded")
+        after = os.fstat(descriptor)
+        final_path = path.lstat()
+        if (
+            _stat_identity(after) != before
+            or _stat_identity(final_path) != before
+            or stat.S_ISLNK(final_path.st_mode)
+            or bool(getattr(final_path, "st_file_attributes", 0) & _REPARSE_POINT)
+            or _parent_identities(path) != parents_before
+        ):
+            raise OSError("file binding changed while reading")
+        return b"".join(chunks)
+    finally:
+        os.close(descriptor)
 
 
 def _validate_json_depth(text: str) -> None:
@@ -159,20 +241,8 @@ def _validate_tests(value: object) -> list[dict[str, object]]:
 
 
 def _read_report(path: Path) -> dict[str, object]:
-    _reject_linked_components(path, "report path")
     try:
-        path_stat = path.lstat()
-        if (
-            not stat.S_ISREG(path_stat.st_mode)
-            or stat.S_ISLNK(path_stat.st_mode)
-            or bool(getattr(path_stat, "st_file_attributes", 0) & _REPARSE_POINT)
-        ):
-            raise ConfigError("report path must be a regular non-linked file")
-        if path_stat.st_size > _MAX_REPORT_BYTES:
-            raise ConfigError("report is too large")
-        raw = path.read_bytes()
-        if len(raw) > _MAX_REPORT_BYTES:
-            raise ConfigError("report is too large")
+        raw = _read_regular_bounded(path, _MAX_REPORT_BYTES, "report path")
         decoded = raw.decode("utf-8")
         _validate_json_depth(decoded)
         data = json.loads(
@@ -182,6 +252,8 @@ def _read_report(path: Path) -> dict[str, object]:
         )
     except ConfigError:
         raise
+    except OverflowError as error:
+        raise ConfigError("report is too large") from error
     except OSError as error:
         raise ConfigError("unable to read report") from error
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as error:
@@ -314,9 +386,7 @@ def _claim_facts(
         raise ConfigError("claim paths must not contain duplicates")
     base_head = _validated_commit_id(root, claim.get("baseHead", handoff_head))
     owner = claim.get("owner")
-    if owner is not None and (
-        not isinstance(owner, str) or not owner.strip() or chr(0) in owner
-    ):
+    if not isinstance(owner, str) or not owner.strip() or chr(0) in owner:
         raise ConfigError("claim owner must be a nonempty string")
     return sorted(paths), base_head, owner
 
@@ -365,17 +435,7 @@ def _read_existing(path: Path, work_key: str) -> tuple[dict[str, Any], str] | No
     if not path.exists():
         return None
     try:
-        path_stat = path.lstat()
-        if (
-            not stat.S_ISREG(path_stat.st_mode)
-            or stat.S_ISLNK(path_stat.st_mode)
-            or bool(getattr(path_stat, "st_file_attributes", 0) & _REPARSE_POINT)
-            or path_stat.st_size > _MAX_HANDOFF_BYTES
-        ):
-            raise ValueError("unsafe or oversized existing handoff")
-        raw = path.read_bytes()
-        if len(raw) > _MAX_HANDOFF_BYTES:
-            raise ValueError("oversized existing handoff")
+        raw = _read_regular_bounded(path, _MAX_HANDOFF_BYTES, "existing handoff")
         text = raw.decode("utf-8")
         if not text.startswith("---\n"):
             raise ValueError("missing front matter")
@@ -391,6 +451,7 @@ def _read_existing(path: Path, work_key: str) -> tuple[dict[str, Any], str] | No
         UnicodeDecodeError,
         json.JSONDecodeError,
         ValueError,
+        OverflowError,
         RecursionError,
     ) as error:
         raise ConflictError("existing handoff is not safely replaceable") from error

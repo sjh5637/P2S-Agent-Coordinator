@@ -9,6 +9,7 @@ import stat
 import subprocess
 from typing import Any
 
+from .bounded_subprocess import OutputTooLarge, run_bounded
 from .errors import ConfigError, GitError
 
 
@@ -24,12 +25,12 @@ _PUBLIC_PATHS = (
 )
 _REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
 _MAX_SNAPSHOT_FILES = 4096
+_MAX_STATUS_BYTES = _MAX_SNAPSHOT_FILES * (16 * 1024 + 16)
 
 
-def _git(repo: Path, *args: str) -> bytes:
+def _git(repo: Path, *args: str, max_output: int | None = None) -> bytes:
     try:
-        completed = subprocess.run(
-            [
+        command = [
                 "git",
                 "-C",
                 str(repo),
@@ -38,17 +39,20 @@ def _git(repo: Path, *args: str) -> bytes:
                 "-c",
                 "color.status=false",
                 *args,
-            ],
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            ]
+        if max_output is not None:
+            return run_bounded(command, stdout_limit=max_output).stdout
+        completed = subprocess.run(
+            command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        return completed.stdout
+    except OutputTooLarge as error:
+        raise ConfigError("snapshot Git status output is too large") from error
     except (OSError, subprocess.CalledProcessError) as error:
         detail = getattr(error, "stderr", b"")
         if isinstance(detail, bytes):
             detail = detail.decode("utf-8", errors="replace").strip()
         raise GitError(f"Unable to capture Git snapshot: {detail or error}") from error
-    return completed.stdout
 
 
 def _repository_root(repo: Path) -> Path:
@@ -228,6 +232,7 @@ def capture_snapshot(repo: Path) -> dict[str, Any]:
         "--untracked-files=all",
         "--",
         *_PUBLIC_PATHS,
+        max_output=_MAX_STATUS_BYTES,
     )
     classifications = _parse_status(status)
     files = {

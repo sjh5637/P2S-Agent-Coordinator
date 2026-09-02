@@ -1,11 +1,364 @@
 import json
 import os
-import tempfile
+import secrets
+import stat
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
 from .errors import ConflictError
+
+_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+
+
+def _temp_name(path: Path) -> str:
+    return f".{path.name}.{secrets.token_hex(8)}.tmp"
+
+
+def _open_parent_fd(parent: Path) -> int:
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_DIRECTORY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    descriptor = os.open(parent, flags)
+    opened = os.fstat(descriptor)
+    if not stat.S_ISDIR(opened.st_mode) or bool(
+        getattr(opened, "st_file_attributes", 0) & _REPARSE_POINT
+    ):
+        os.close(descriptor)
+        raise OSError("atomic parent must be a non-linked directory")
+    return descriptor
+
+
+def _create_temp_at(parent_fd: int, path: Path) -> tuple[int, str]:
+    if os.open not in os.supports_dir_fd:
+        raise OSError("platform lacks handle-bound file creation")
+    for _ in range(128):
+        name = _temp_name(path)
+        try:
+            descriptor = os.open(
+                name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                0o600,
+                dir_fd=parent_fd,
+            )
+            return descriptor, name
+        except FileExistsError:
+            continue
+    raise FileExistsError("unable to allocate atomic temporary file")
+
+
+def _unlink_at(parent_fd: int, name: str) -> None:
+    try:
+        os.unlink(name, dir_fd=parent_fd)
+    except FileNotFoundError:
+        pass
+
+
+def _publish_posix(
+    path: Path,
+    data: bytes,
+    *,
+    exclusive: bool,
+    validate: Callable[[], None] | None,
+) -> None:
+    parent_fd = _open_parent_fd(path.parent)
+    temporary_name = ""
+    try:
+        descriptor, temporary_name = _create_temp_at(parent_fd, path)
+        with os.fdopen(descriptor, "wb") as temporary:
+            temporary.write(data)
+            temporary.flush()
+            os.fsync(temporary.fileno())
+        if validate is not None:
+            validate()
+        if exclusive:
+            os.link(
+                temporary_name,
+                path.name,
+                src_dir_fd=parent_fd,
+                dst_dir_fd=parent_fd,
+                follow_symlinks=False,
+            )
+        else:
+            os.replace(
+                temporary_name,
+                path.name,
+                src_dir_fd=parent_fd,
+                dst_dir_fd=parent_fd,
+            )
+            temporary_name = ""
+        os.fsync(parent_fd)
+        if validate is not None:
+            validate()
+    finally:
+        if temporary_name:
+            _unlink_at(parent_fd, temporary_name)
+        os.close(parent_fd)
+
+
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _INVALID_HANDLE = ctypes.c_void_p(-1).value
+    _SHARE_ALL = 0x1 | 0x2 | 0x4
+    _OPEN_EXISTING = 3
+    _CREATE_NEW = 1
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _DELETE = 0x00010000
+    _FILE_READ_ATTRIBUTES = 0x80
+    _NORMAL = 0x80
+    _BACKUP_SEMANTICS = 0x02000000
+    _OPEN_REPARSE_POINT = 0x00200000
+    _FILE_RENAME_INFO = 3
+    _FILE_DISPOSITION_INFO = 4
+    _FILE_LINK_INFO = 11
+
+    class _BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("attributes", wintypes.DWORD),
+            ("creation_low", wintypes.DWORD),
+            ("creation_high", wintypes.DWORD),
+            ("access_low", wintypes.DWORD),
+            ("access_high", wintypes.DWORD),
+            ("write_low", wintypes.DWORD),
+            ("write_high", wintypes.DWORD),
+            ("volume_serial", wintypes.DWORD),
+            ("size_high", wintypes.DWORD),
+            ("size_low", wintypes.DWORD),
+            ("links", wintypes.DWORD),
+            ("file_index_high", wintypes.DWORD),
+            ("file_index_low", wintypes.DWORD),
+        ]
+
+    class _FILE_NAME_INFO(ctypes.Structure):
+        _fields_ = [
+            ("replace", wintypes.BOOLEAN),
+            ("root", wintypes.HANDLE),
+            ("length", wintypes.DWORD),
+            ("name", wintypes.WCHAR * 1),
+        ]
+
+    class _FILE_DISPOSITION(ctypes.Structure):
+        _fields_ = [("delete", wintypes.BOOLEAN)]
+
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_BY_HANDLE_FILE_INFORMATION),
+    ]
+    _kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    _kernel32.SetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+    ]
+    _kernel32.SetFileInformationByHandle.restype = wintypes.BOOL
+    _kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    _kernel32.FlushFileBuffers.restype = wintypes.BOOL
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    class _IO_STATUS_BLOCK(ctypes.Structure):
+        _fields_ = [("status", ctypes.c_ssize_t), ("information", ctypes.c_size_t)]
+
+    _ntdll = ctypes.WinDLL("ntdll")
+    _ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_IO_STATUS_BLOCK),
+        wintypes.LPVOID,
+        wintypes.ULONG,
+        ctypes.c_int,
+    ]
+    _ntdll.NtSetInformationFile.restype = ctypes.c_long
+    _ntdll.RtlNtStatusToDosError.argtypes = [ctypes.c_long]
+    _ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+
+    def _win_error(message: str) -> OSError:
+        return OSError(ctypes.get_last_error(), message)
+
+    def _win_info(handle: int) -> _BY_HANDLE_FILE_INFORMATION:
+        info = _BY_HANDLE_FILE_INFORMATION()
+        if not _kernel32.GetFileInformationByHandle(handle, ctypes.byref(info)):
+            raise _win_error("unable to inspect bound file handle")
+        return info
+
+    def _win_identity(handle: int) -> tuple[int, int, int]:
+        info = _win_info(handle)
+        return info.volume_serial, info.file_index_high, info.file_index_low
+
+    def _win_open_parent(parent: Path) -> int:
+        handle = _kernel32.CreateFileW(
+            str(parent),
+            _FILE_READ_ATTRIBUTES,
+            _SHARE_ALL,
+            None,
+            _OPEN_EXISTING,
+            _BACKUP_SEMANTICS | _OPEN_REPARSE_POINT,
+            None,
+        )
+        if handle == _INVALID_HANDLE:
+            raise _win_error("unable to bind atomic parent directory")
+        info = _win_info(handle)
+        if not info.attributes & 0x10 or info.attributes & _REPARSE_POINT:
+            _kernel32.CloseHandle(handle)
+            raise OSError("atomic parent must be a non-linked directory")
+        return handle
+
+    def _win_create(path: Path) -> int:
+        handle = _kernel32.CreateFileW(
+            str(path),
+            _GENERIC_READ | _GENERIC_WRITE | _DELETE,
+            _SHARE_ALL,
+            None,
+            _CREATE_NEW,
+            _NORMAL | _OPEN_REPARSE_POINT,
+            None,
+        )
+        if handle == _INVALID_HANDLE:
+            code = ctypes.get_last_error()
+            if code in {80, 183}:
+                raise FileExistsError(code, "target already exists", str(path))
+            raise OSError(code, "unable to create bound file", str(path))
+        if _win_info(handle).attributes & _REPARSE_POINT:
+            _kernel32.CloseHandle(handle)
+            raise OSError("created file unexpectedly became a reparse point")
+        return handle
+
+    def _win_set_name(
+        handle: int,
+        info_class: int,
+        parent_handle: int,
+        name: str,
+        replace: bool,
+    ) -> None:
+        encoded = name.encode("utf-16-le")
+        offset = _FILE_NAME_INFO.name.offset
+        buffer = ctypes.create_string_buffer(offset + len(encoded))
+        info = ctypes.cast(buffer, ctypes.POINTER(_FILE_NAME_INFO)).contents
+        info.replace = replace
+        info.root = parent_handle
+        info.length = len(encoded)
+        ctypes.memmove(ctypes.addressof(buffer) + offset, encoded, len(encoded))
+        io_status = _IO_STATUS_BLOCK()
+        native_class = 11 if info_class == _FILE_LINK_INFO else 10
+        status = _ntdll.NtSetInformationFile(
+            handle,
+            ctypes.byref(io_status),
+            buffer,
+            len(buffer),
+            native_class,
+        )
+        if status < 0:
+            code = _ntdll.RtlNtStatusToDosError(status)
+            if not replace and code in {80, 183}:
+                raise FileExistsError(code, "target already exists", name)
+            raise OSError(code, "handle-bound publication failed", name)
+
+    def _win_delete_handle(handle: int) -> None:
+        disposition = _FILE_DISPOSITION(True)
+        if not _kernel32.SetFileInformationByHandle(
+            handle,
+            _FILE_DISPOSITION_INFO,
+            ctypes.byref(disposition),
+            ctypes.sizeof(disposition),
+        ):
+            raise _win_error("handle-bound cleanup failed")
+
+    def _publish_windows(
+        path: Path,
+        data: bytes,
+        *,
+        exclusive: bool,
+        validate: Callable[[], None] | None,
+    ) -> None:
+        parent_handle = _win_open_parent(path.parent)
+        file_handle = _INVALID_HANDLE
+        descriptor = -1
+        temporary_live = False
+        try:
+            expected_parent = _win_identity(parent_handle)
+            for _ in range(128):
+                temporary_name = _temp_name(path)
+                try:
+                    file_handle = _win_create(path.parent / temporary_name)
+                    temporary_live = True
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                raise FileExistsError("unable to allocate atomic temporary file")
+            current_parent = _win_open_parent(path.parent)
+            try:
+                if _win_identity(current_parent) != expected_parent:
+                    raise OSError("atomic parent identity changed during temporary creation")
+            finally:
+                _kernel32.CloseHandle(current_parent)
+            descriptor = msvcrt.open_osfhandle(file_handle, os.O_BINARY | os.O_WRONLY)
+            file_handle = _INVALID_HANDLE
+            with os.fdopen(descriptor, "wb", closefd=False) as temporary:
+                temporary.write(data)
+                temporary.flush()
+                os.fsync(descriptor)
+            native_handle = msvcrt.get_osfhandle(descriptor)
+            if validate is not None:
+                validate()
+            _win_set_name(
+                native_handle,
+                _FILE_LINK_INFO if exclusive else _FILE_RENAME_INFO,
+                parent_handle,
+                path.name,
+                not exclusive,
+            )
+            if exclusive:
+                _win_delete_handle(native_handle)
+            temporary_live = False
+            _kernel32.FlushFileBuffers(parent_handle)
+            if validate is not None:
+                validate()
+        finally:
+            if descriptor >= 0:
+                if temporary_live:
+                    _win_delete_handle(msvcrt.get_osfhandle(descriptor))
+                os.close(descriptor)
+            elif file_handle != _INVALID_HANDLE:
+                try:
+                    _win_delete_handle(file_handle)
+                finally:
+                    _kernel32.CloseHandle(file_handle)
+            _kernel32.CloseHandle(parent_handle)
+
+def _publish_bound(
+    path: Path,
+    data: bytes,
+    *,
+    exclusive: bool,
+    validate: Callable[[], None] | None,
+) -> None:
+    if os.name == "nt":
+        _publish_windows(path, data, exclusive=exclusive, validate=validate)
+    else:
+        _publish_posix(path, data, exclusive=exclusive, validate=validate)
+
+
+def _bound_path(path: Path, validate: Callable[[], None] | None) -> Path:
+    if validate is not None:
+        return path
+    return path.parent.resolve(strict=True) / path.name
 
 
 def atomic_write_text(
@@ -17,24 +370,12 @@ def atomic_write_text(
     path.parent.mkdir(parents=True, exist_ok=True)
     if validate is not None:
         validate()
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    _publish_bound(
+        _bound_path(path, validate),
+        text.encode("utf-8"),
+        exclusive=False,
+        validate=validate,
     )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(
-            file_descriptor, "w", encoding="utf-8", newline="\n"
-        ) as temporary_file:
-            temporary_file.write(text)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        if validate is not None:
-            validate()
-        os.replace(temporary_path, path)
-        if validate is not None:
-            validate()
-    finally:
-        temporary_path.unlink(missing_ok=True)
 
 
 def create_text_exclusive(
@@ -46,40 +387,18 @@ def create_text_exclusive(
     path.parent.mkdir(parents=True, exist_ok=True)
     if validate is not None:
         validate()
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    _publish_bound(
+        _bound_path(path, validate),
+        text.encode("utf-8"),
+        exclusive=True,
+        validate=validate,
     )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
-            target.write(text)
-            target.flush()
-            os.fsync(target.fileno())
-        if validate is not None:
-            validate()
-        os.link(temporary_path, path)
-        if validate is not None:
-            validate()
-        _fsync_directory(path.parent)
-    finally:
-        temporary_path.unlink(missing_ok=True)
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
     """Durably replace a target with exact bytes."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    file_descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(file_descriptor, "wb") as temporary_file:
-            temporary_file.write(data)
-            temporary_file.flush()
-            os.fsync(temporary_file.fileno())
-        os.replace(temporary_path, path)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    _publish_bound(_bound_path(path, None), data, exclusive=False, validate=None)
 
 
 def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
@@ -89,20 +408,7 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> None:
 
 def create_json_exclusive(path: Path, data: dict[str, Any]) -> None:
     """Durably publish complete JSON without ever exposing a partial target."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-    )
-    temporary_path = Path(temporary_name)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as target:
-            target.write(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
-            target.flush()
-            os.fsync(target.fileno())
-        os.link(temporary_path, path)
-        _fsync_directory(path.parent)
-    finally:
-        temporary_path.unlink(missing_ok=True)
+    create_text_exclusive(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
 def _fsync_directory(path: Path) -> None:
@@ -130,14 +436,50 @@ def exclusive_lock(
     path.parent.mkdir(parents=True, exist_ok=True)
     if validate is not None:
         validate()
+    path = _bound_path(path, validate)
+    if os.name == "nt":
+        parent_handle = _win_open_parent(path.parent)
+        handle = _INVALID_HANDLE
+        try:
+            expected_parent = _win_identity(parent_handle)
+            try:
+                handle = _win_create(path)
+            except FileExistsError as error:
+                raise ConflictError("state lock is busy") from error
+            current_parent = _win_open_parent(path.parent)
+            try:
+                if _win_identity(current_parent) != expected_parent:
+                    raise OSError("lock parent identity changed during creation")
+            finally:
+                _kernel32.CloseHandle(current_parent)
+            if validate is not None:
+                validate()
+            yield
+        finally:
+            if handle != _INVALID_HANDLE:
+                try:
+                    _win_delete_handle(handle)
+                finally:
+                    _kernel32.CloseHandle(handle)
+            _kernel32.CloseHandle(parent_handle)
+        return
+    parent_fd = _open_parent_fd(path.parent)
+    descriptor = -1
     try:
-        descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError as error:
-        raise ConflictError("state lock is busy") from error
-    try:
-        os.close(descriptor)
+        try:
+            descriptor = os.open(
+                path.name,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o600,
+                dir_fd=parent_fd,
+            )
+        except FileExistsError as error:
+            raise ConflictError("state lock is busy") from error
         if validate is not None:
             validate()
         yield
     finally:
-        path.unlink(missing_ok=True)
+        if descriptor >= 0:
+            os.close(descriptor)
+            _unlink_at(parent_fd, path.name)
+        os.close(parent_fd)

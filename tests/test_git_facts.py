@@ -60,14 +60,14 @@ def test_git_facts_excludes_private_paths_before_public_status_limit(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("private", encoding="utf-8")
     (git_repo / "public-visible.txt").write_text("public", encoding="utf-8")
-    original_run = __import__("subprocess").run
+    original_bounded = __import__("p2s_coord.git_facts", fromlist=["run_bounded"]).run_bounded
     calls: list[tuple[str, ...]] = []
 
     def recording_run(args: list[str], **kwargs: object):
         calls.append(tuple(args))
-        return original_run(args, **kwargs)
+        return original_bounded(args, **kwargs)
 
-    monkeypatch.setattr("p2s_coord.git_facts.subprocess.run", recording_run)
+    monkeypatch.setattr("p2s_coord.git_facts.run_bounded", recording_run)
     facts = collect_git_facts(git_repo)
 
     rendered = "\n".join(facts.status_lines)
@@ -115,14 +115,14 @@ def test_git_facts_forces_status_color_off(
 ) -> None:
     git(git_repo, "config", "color.status", "always")
     (git_repo / "README.md").write_text("changed\n", encoding="utf-8")
-    original_run = __import__("subprocess").run
+    original_bounded = __import__("p2s_coord.git_facts", fromlist=["run_bounded"]).run_bounded
     calls: list[tuple[str, ...]] = []
 
     def recording_run(args: list[str], **kwargs: object):
         calls.append(tuple(args))
-        return original_run(args, **kwargs)
+        return original_bounded(args, **kwargs)
 
-    monkeypatch.setattr("p2s_coord.git_facts.subprocess.run", recording_run)
+    monkeypatch.setattr("p2s_coord.git_facts.run_bounded", recording_run)
     facts = collect_git_facts(git_repo)
 
     assert "\x1b" not in "\n".join(facts.status_lines)
@@ -130,3 +130,76 @@ def test_git_facts_forces_status_color_off(
     assert ("-c", "color.status=false") in tuple(
         zip(status_args, status_args[1:], strict=False)
     )
+
+
+def test_git_status_capture_stops_growth_before_full_communicate_allocation(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original_popen = __import__("subprocess").Popen
+    spawned: list[object] = []
+
+    class GrowingStream:
+        def __init__(self) -> None:
+            self.reads = 0
+            self.closed = False
+
+        def read(self, size: int = -1) -> bytes:
+            assert 0 < size <= 64 * 1024
+            self.reads += 1
+            return b"?? growing-path\n" if self.reads < 32 else b""
+
+        def close(self) -> None:
+            self.closed = True
+
+    class EmptyStream:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def read(self, size: int = -1) -> bytes:
+            return b""
+
+        def close(self) -> None:
+            self.closed = True
+
+    class GrowingProcess:
+        def __init__(self, args: list[str]) -> None:
+            self.args = args
+            self.stdout = GrowingStream()
+            self.stderr = EmptyStream()
+            self.returncode = 0
+            spawned.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            pass
+
+        def communicate(self, *args: object, **kwargs: object) -> tuple[bytes, bytes]:
+            return b"?? growing-path\n" * 32, b""
+
+        def poll(self) -> int:
+            return self.returncode
+
+        def wait(self, timeout: float | None = None) -> int:
+            return self.returncode
+
+        def terminate(self) -> None:
+            self.returncode = -1
+
+        def kill(self) -> None:
+            self.returncode = -9
+
+    def growing_status(args: list[str], *positional: object, **kwargs: object):
+        if "status" in args:
+            return GrowingProcess(args)
+        return original_popen(args, *positional, **kwargs)
+
+    monkeypatch.setattr("subprocess.Popen", growing_status)
+    monkeypatch.setattr("p2s_coord.git_facts._MAX_STATUS_BYTES", 64, raising=False)
+
+    with pytest.raises(GitError, match="output is too large"):
+        collect_git_facts(git_repo)
+    assert spawned
+    process = spawned[0]
+    assert process.stdout.closed and process.stderr.closed

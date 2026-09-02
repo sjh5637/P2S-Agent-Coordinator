@@ -113,14 +113,14 @@ def test_snapshot_preserves_odd_names_and_excludes_private_paths_at_git_call(
         path = git_repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("PRIVATE", encoding="utf-8")
-    original_run = __import__("subprocess").run
+    original_bounded = snapshots.run_bounded
     calls: list[tuple[str, ...]] = []
 
     def recording_run(args: list[str], **kwargs: object):
         calls.append(tuple(args))
-        return original_run(args, **kwargs)
+        return original_bounded(args, **kwargs)
 
-    monkeypatch.setattr("p2s_coord.snapshots.subprocess.run", recording_run)
+    monkeypatch.setattr(snapshots, "run_bounded", recording_run)
     files = capture_snapshot(git_repo)["files"]
 
     assert set(files) == set(public_names)
@@ -391,7 +391,7 @@ def test_handoff_rejects_claim_scopes_that_encompass_private_roots(
             git_repo,
             "WK-8",
             write_report(git_repo),
-            {"workKey": "WK-8", "paths": [claim_path]},
+            {"workKey": "WK-8", "paths": [claim_path], "owner": "agent-a"},
         )
 
 
@@ -412,7 +412,7 @@ def test_handoff_allows_precisely_similar_public_claim_scopes(
         git_repo,
         "WK-8",
         write_report(git_repo),
-        {"workKey": "WK-8", "paths": [claim_path]},
+        {"workKey": "WK-8", "paths": [claim_path], "owner": "agent-a"},
     )
     assert metadata(target)["claimScope"]
 
@@ -429,6 +429,54 @@ def test_handoff_rejects_report_through_linked_parent(
         pytest.skip("directory symlinks unavailable")
     with pytest.raises(ConfigError, match="report"):
         create_handoff(git_repo, "WK-8", linked_parent / "report.json")
+
+
+def test_report_swap_at_read_boundary_never_serializes_external_content(
+    git_repo: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report_path = write_report(git_repo)
+    parked = git_repo / "report-parked.json"
+    external = tmp_path_factory.mktemp("external-report-boundary") / "report.json"
+    external.write_text(
+        json.dumps(report(summary="EXTERNAL SECRET MUST NOT SERIALIZE")),
+        encoding="utf-8",
+    )
+    original_read_bytes = Path.read_bytes
+    original_fdopen = os.fdopen
+    swapped = False
+
+    def swap_once() -> None:
+        nonlocal swapped
+        if swapped:
+            return
+        swapped = True
+        report_path.rename(parked)
+        try:
+            report_path.symlink_to(external)
+        except OSError:
+            parked.rename(report_path)
+            pytest.skip("file symlinks unavailable")
+
+    def racing_read_bytes(path: Path) -> bytes:
+        if path == report_path:
+            swap_once()
+        return original_read_bytes(path)
+
+    def racing_fdopen(descriptor: int, *args: object, **kwargs: object):
+        swap_once()
+        return original_fdopen(descriptor, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_bytes", racing_read_bytes)
+    monkeypatch.setattr(handoff_module.os, "fdopen", racing_fdopen)
+
+    with pytest.raises(ConfigError, match="report"):
+        create_handoff(git_repo, "WK-8", report_path)
+
+    assert swapped
+    target = git_repo / ".agent-coordination" / "handoffs" / "WK-8.md"
+    assert not target.exists() or "EXTERNAL SECRET" not in target.read_text(encoding="utf-8")
 
 
 def test_handoff_rejects_linked_private_lock_directory(
@@ -591,6 +639,23 @@ def test_claimed_refresh_rejects_different_stable_owner(git_repo: Path) -> None:
 
     assert target.read_bytes() == prior
     assert "NEVER-SERIALIZE" not in target.read_text(encoding="utf-8")
+
+
+def test_claim_metadata_requires_stable_owner_before_any_publication(
+    git_repo: Path,
+) -> None:
+    report_path = write_report(git_repo)
+    target = git_repo / ".agent-coordination" / "handoffs" / "WK-8.md"
+    first = claim_metadata(git_repo)
+    first.pop("owner")
+    first["ownerToken"] = "token-a"
+    second = dict(first)
+    second["ownerToken"] = "token-b"
+
+    for claim in (first, second):
+        with pytest.raises(ConfigError, match="claim owner"):
+            create_handoff(git_repo, "WK-8", report_path, claim)
+        assert not target.exists()
 
 
 def test_same_evidence_retry_is_byte_for_byte_idempotent(git_repo: Path) -> None:

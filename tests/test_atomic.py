@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -8,6 +10,7 @@ from p2s_coord.atomic import (
     atomic_write_json,
     atomic_write_text,
     create_json_exclusive,
+    create_text_exclusive,
     exclusive_lock,
 )
 from p2s_coord.errors import ConflictError
@@ -50,7 +53,12 @@ def test_atomic_write_text_cleans_temp_file_when_replace_fails(
     def fail_replace(source: Path, destination: Path) -> None:
         raise OSError("replace failed")
 
-    monkeypatch.setattr("p2s_coord.atomic.os.replace", fail_replace)
+    if os.name == "nt":
+        def fail_bound_replace(*args: object, **kwargs: object) -> None:
+            raise OSError("replace failed")
+        monkeypatch.setattr("p2s_coord.atomic._win_set_name", fail_bound_replace)
+    else:
+        monkeypatch.setattr("p2s_coord.atomic.os.replace", fail_replace)
 
     with pytest.raises(OSError, match="replace failed"):
         atomic_write_text(target, "replacement")
@@ -95,7 +103,13 @@ def test_create_json_exclusive_does_not_publish_until_complete_temp_is_ready(
         assert json.loads(Path(source).read_text(encoding="utf-8")) == {"claim": True}
         raise KeyboardInterrupt("stopped before publish")
 
-    monkeypatch.setattr("p2s_coord.atomic.os.link", interrupt_publish)
+    if os.name == "nt":
+        def interrupt_bound_publish(*args: object, **kwargs: object) -> None:
+            assert not target.exists()
+            raise KeyboardInterrupt("stopped before publish")
+        monkeypatch.setattr("p2s_coord.atomic._win_set_name", interrupt_bound_publish)
+    else:
+        monkeypatch.setattr("p2s_coord.atomic.os.link", interrupt_publish)
     with pytest.raises(KeyboardInterrupt, match="stopped before publish"):
         create_json_exclusive(target, {"claim": True})
 
@@ -137,3 +151,93 @@ def test_exclusive_lock_cleans_up_after_body_error(tmp_path: Path) -> None:
         with exclusive_lock(lock):
             raise RuntimeError("boom")
     assert not lock.exists()
+
+
+def _replace_directory_with_link(directory: Path, parked: Path, external: Path) -> None:
+    directory.rename(parked)
+    try:
+        directory.symlink_to(external, target_is_directory=True)
+    except OSError:
+        parked.rename(directory)
+        pytest.skip("directory symlinks unavailable")
+
+
+def test_atomic_write_is_bound_to_validated_parent_after_last_validation(tmp_path: Path) -> None:
+    parent = tmp_path / "state"
+    parent.mkdir()
+    target = parent / "record.txt"
+    target.write_text("original", encoding="utf-8")
+    parked = tmp_path / "state-parked"
+    external = tmp_path / "external"
+    external.mkdir()
+    external_target = external / target.name
+    external_target.write_text("external-sentinel", encoding="utf-8")
+    validations = 0
+
+    def swap_after_last_validation() -> None:
+        nonlocal validations
+        validations += 1
+        if validations == 3:
+            temporary = next(parent.glob(".*.tmp"))
+            _replace_directory_with_link(parent, parked, external)
+            shutil.copyfile(parked / temporary.name, external / temporary.name)
+
+    if os.name == "nt":
+        with pytest.raises(PermissionError):
+            atomic_write_text(target, "replacement", validate=swap_after_last_validation)
+        assert target.read_text(encoding="utf-8") == "original"
+    else:
+        atomic_write_text(target, "replacement", validate=swap_after_last_validation)
+
+    assert external_target.read_text(encoding="utf-8") == "external-sentinel"
+    if os.name != "nt":
+        assert target.read_text(encoding="utf-8") == "external-sentinel"
+    assert not list((parked if parked.exists() else parent).glob("*.tmp"))
+
+
+def test_exclusive_create_is_bound_to_validated_parent_after_last_validation(tmp_path: Path) -> None:
+    parent = tmp_path / "state"
+    parent.mkdir()
+    target = parent / "record.txt"
+    parked = tmp_path / "state-parked"
+    external = tmp_path / "external"
+    external.mkdir()
+    validations = 0
+
+    def swap_after_last_validation() -> None:
+        nonlocal validations
+        validations += 1
+        if validations == 3:
+            temporary = next(parent.glob(".*.tmp"))
+            _replace_directory_with_link(parent, parked, external)
+            shutil.copyfile(parked / temporary.name, external / temporary.name)
+
+    if os.name == "nt":
+        with pytest.raises(PermissionError):
+            create_text_exclusive(target, "safe", validate=swap_after_last_validation)
+    else:
+        create_text_exclusive(target, "safe", validate=swap_after_last_validation)
+
+    assert not (external / target.name).exists()
+    assert not list((parked if parked.exists() else parent).glob("*.tmp"))
+
+
+def test_exclusive_lock_cleanup_removes_created_lock_after_parent_swap(tmp_path: Path) -> None:
+    parent = tmp_path / "locks"
+    parent.mkdir()
+    lock = parent / "active.lock"
+    parked = tmp_path / "locks-parked"
+    external = tmp_path / "external-locks"
+    external.mkdir()
+    sentinel = external / lock.name
+    sentinel.write_text("external-sentinel", encoding="utf-8")
+
+    with exclusive_lock(lock):
+        if os.name == "nt":
+            with pytest.raises(PermissionError):
+                _replace_directory_with_link(parent, parked, external)
+        else:
+            _replace_directory_with_link(parent, parked, external)
+
+    assert sentinel.read_text(encoding="utf-8") == "external-sentinel"
+    assert not ((parked if parked.exists() else parent) / lock.name).exists()

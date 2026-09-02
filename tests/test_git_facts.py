@@ -79,11 +79,74 @@ def test_git_facts_excludes_private_paths_before_public_status_limit(
     status_args = next(args for args in calls if "status" in args)
     assert status_args[status_args.index("--") + 1 :] == (
         ".",
+        ":(top,icase,exclude).agent-coordination/runtime",
         ":(top,icase,exclude).agent-coordination/runtime/**",
+        ":(top,icase,exclude).agent-coordination/handoffs",
         ":(top,icase,exclude).agent-coordination/handoffs/**",
+        ":(top,icase,exclude).agent-coordination/archive",
         ":(top,icase,exclude).agent-coordination/archive/**",
         ":(top,icase,exclude)AGENT_WORK_LOG.md",
     )
+
+
+@pytest.mark.parametrize(
+    ("private_relative", "tracked"),
+    [
+        (".agent-coordination/runtime", False),
+        (".Agent-Coordination/Runtime", True),
+        (".AGENT-COORDINATION/Handoffs", False),
+        (".agent-Coordination/HANDOFFS", True),
+        (".agent-coordination/archive", False),
+        (".Agent-Coordination/Archive", True),
+    ],
+)
+def test_git_facts_excludes_exact_private_root_regular_files(
+    git_repo: Path, private_relative: str, tracked: bool
+) -> None:
+    private = git_repo / private_relative
+    private.parent.mkdir(parents=True, exist_ok=True)
+    private.write_text("private initial", encoding="utf-8")
+    if tracked:
+        git(git_repo, "add", "-f", private_relative)
+        git(git_repo, "commit", "--quiet", "-m", "add exact private root")
+        private.write_text("private modified", encoding="utf-8")
+    public_relative = f"{private_relative}-public"
+    (git_repo / public_relative).write_text("public", encoding="utf-8")
+
+    status_paths = {line[3:] for line in collect_git_facts(git_repo).status_lines}
+
+    assert private_relative not in status_paths
+    assert public_relative in status_paths
+
+
+@pytest.mark.parametrize(
+    "private_relative",
+    [
+        ".agent-coordination/runtime",
+        ".Agent-Coordination/Handoffs",
+        ".AGENT-COORDINATION/Archive",
+    ],
+)
+def test_git_facts_excludes_deleted_gitlinks_at_exact_private_roots(
+    git_repo: Path, private_relative: str
+) -> None:
+    head = git(git_repo, "rev-parse", "HEAD")
+    git(
+        git_repo,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{head},{private_relative}",
+    )
+    public_relative = ".agent-coordination/runtime-public"
+    public = git_repo / public_relative
+    public.parent.mkdir(parents=True, exist_ok=True)
+    public.write_text("public", encoding="utf-8")
+
+    status_paths = {line[3:] for line in collect_git_facts(git_repo).status_lines}
+
+    assert private_relative not in status_paths
+    assert public_relative in status_paths
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from conftest import git
+import p2s_coord.finalize_service as finalize_module
 from p2s_coord.config import default_config
 from p2s_coord.errors import ConfigError, ConflictError
 from p2s_coord.finalize_service import TERMINAL_ITEM_RESULTS, consume, finalize, memory_required
@@ -103,6 +104,14 @@ def test_consume_rejects_unexpected_private_metadata(git_repo: Path) -> None:
         metadata["ownerToken"] = "must-not-survive"
     rewrite_metadata(handoff, mutate)
     with pytest.raises(ConfigError, match="metadata fields"):
+        consume(git_repo, "work")
+
+def test_consume_rejects_unexpected_private_item_metadata(git_repo: Path) -> None:
+    handoff = publish(git_repo)
+    def mutate(metadata: dict[str, object]) -> None:
+        metadata["items"][0]["ownerToken"] = "must-not-survive"
+    rewrite_metadata(handoff, mutate)
+    with pytest.raises(ConfigError, match="item fields"):
         consume(git_repo, "work")
 
 @pytest.mark.parametrize("relative", ["../escape", "/absolute", "C:/absolute", ".agent-coordination/runtime/private"])
@@ -205,6 +214,101 @@ def test_successful_terminal_finalize_is_idempotent_and_archives_relative_path(g
     assert not handoff.exists()
     assert ActiveIndexStore(git_repo).load() == []
     assert "ownerToken" not in archives[0].read_text(encoding="utf-8")
+
+@pytest.mark.parametrize("stage", ["archive", "ledger", "state", "remove"])
+def test_terminal_failure_is_controlled_and_retry_converges(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ActiveIndexStore(git_repo).replace([active_record()])
+    evidence_path = success_evidence(git_repo)
+    calls = 0
+
+    if stage == "archive":
+        original = finalize_module.create_text_exclusive
+        def fail_once(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError("injected archive failure")
+            return original(*args, **kwargs)
+        monkeypatch.setattr(finalize_module, "create_text_exclusive", fail_once)
+    elif stage == "ledger":
+        original = finalize_module.atomic_write_text
+        def fail_once(path, *args, **kwargs):
+            nonlocal calls
+            if Path(path).name == "ledger.md":
+                calls += 1
+                if calls == 1:
+                    raise OSError("injected ledger failure")
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(finalize_module, "atomic_write_text", fail_once)
+    elif stage == "state":
+        original = ActiveIndexStore.replace
+        def fail_once(self, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise OSError("injected state failure")
+            return original(self, *args, **kwargs)
+        monkeypatch.setattr(ActiveIndexStore, "replace", fail_once)
+    else:
+        original = finalize_module._remove_handoff
+        def fail_once(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise ConfigError("injected removal failure")
+            return original(*args, **kwargs)
+        monkeypatch.setattr(finalize_module, "_remove_handoff", fail_once)
+
+    with pytest.raises(ConfigError, match="archive|ledger|active|removal"):
+        finalize(git_repo, "work", "complete", "not-required", evidence_path, None)
+    assert handoff.exists()
+    finalize(git_repo, "work", "complete", "not-required", evidence_path, None)
+    ledger = (git_repo / ".agent-coordination" / "ledger.md").read_text(encoding="utf-8")
+    archives = list((git_repo / ".agent-coordination" / "archive").rglob("work.md"))
+    assert ledger.count("Work-Key=work") == 1
+    assert len(archives) == 1
+    archive_metadata = json.loads(archives[0].read_text(encoding="utf-8")[4:].split("\n---\n", 1)[0])
+    assert archive_metadata["finalizedAt"] in ledger
+    assert not handoff.exists()
+    assert ActiveIndexStore(git_repo).load() == []
+
+def test_conflicting_ledger_is_controlled(git_repo: Path) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ledger = git_repo / ".agent-coordination" / "ledger.md"
+    ledger.write_text(
+        "# P2S Coordination Ledger\n\n| Timestamp | Event | Details |\n"
+        "| --- | --- | --- |\n"
+        "| old | finalized | Work-Key=work; result=complete; archive=x; evidence=bad |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    with pytest.raises(ConflictError, match="ledger"):
+        finalize(git_repo, "work", "complete", "not-required", success_evidence(git_repo), None)
+    assert handoff.exists()
+    assert not list((git_repo / ".agent-coordination" / "archive").rglob("work.md"))
+
+def test_partial_write_uses_directory_identity_validator(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(git_repo)
+    publish(git_repo)
+    original = finalize_module.atomic_write_text
+    validated = False
+    def capture(path, *args, **kwargs):
+        nonlocal validated
+        if Path(path).name == "work.md":
+            assert callable(kwargs.get("validate"))
+            kwargs["validate"]()
+            validated = True
+        return original(path, *args, **kwargs)
+    monkeypatch.setattr(finalize_module, "atomic_write_text", capture)
+    finalize(git_repo, "work", "partial", "not-required", success_evidence(git_repo), "active")
+    assert validated
 
 def test_conflicting_archive_is_controlled(git_repo: Path) -> None:
     write_config(git_repo)

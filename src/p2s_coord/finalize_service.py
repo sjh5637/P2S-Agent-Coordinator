@@ -18,6 +18,7 @@ from .context_service import _validated_work_key
 from .errors import ConfigError, ConflictError
 from .handoff_service import (
     _directory_identity,
+    _validate_items,
     _read_regular_bounded,
     _reject_linked_components,
     _stat_identity,
@@ -112,6 +113,7 @@ def _read_handoff(root: Path, key: str) -> tuple[dict[str, object], str, Path]:
     items = metadata.get("items")
     if not isinstance(items, list) or not items or len(items) > _MAX_ITEMS:
         raise ConfigError("handoff items are invalid")
+    _validate_items(items)
     seen: set[str] = set()
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("id"), str) or not item["id"].strip():
@@ -272,7 +274,10 @@ def _append_ledger(path: Path, row: str, key: str, fingerprint: str, validate: C
         if len(matches) == 1 and f"evidence={fingerprint}" in matches[0]:
             return
         raise ConflictError("ledger already contains conflicting Work-Key")
-    atomic_write_text(path, text + row, validate=validate)
+    try:
+        atomic_write_text(path, text + row, validate=validate)
+    except OSError as error:
+        raise ConfigError("unable to update ledger") from error
 
 
 def _archive_metadata(path: Path, key: str) -> dict[str, object]:
@@ -308,7 +313,10 @@ def _update_active(root: Path, key: str, lifecycle: str | None, verification: st
                 record["updatedAt"] = timestamp
                 record["itemCounts"] = {"total": len(items), "terminal": terminal_count}
             updated.append(record)
-        store.replace(updated, locked=True)
+        try:
+            store.replace(updated, locked=True)
+        except OSError as error:
+            raise ConfigError("unable to update active index") from error
 
 
 def _remove_handoff(path: Path, expected: os.stat_result) -> None:
@@ -427,7 +435,21 @@ def finalize(
         recorded["finalizeFingerprint"] = fingerprint
         if verification == "partial":
             recorded["lifecycle"] = next_lifecycle
-            atomic_write_text(handoff_path, _render(recorded, body))
+            handoff_directories = (root, coordination, handoff_path.parent)
+            handoff_identities = tuple(
+                _directory_identity(path) for path in handoff_directories
+            )
+            validate_handoff = lambda: _validate_directories(
+                handoff_directories, handoff_identities
+            )
+            try:
+                atomic_write_text(
+                    handoff_path,
+                    _render(recorded, body),
+                    validate=validate_handoff,
+                )
+            except OSError as error:
+                raise ConfigError("unable to update partial handoff") from error
             _update_active(root, key, next_lifecycle, "partial", items, timestamp)
             return
         recorded["lifecycle"] = "archived"
@@ -436,15 +458,30 @@ def finalize(
         validate_outputs = lambda: _validate_directories(directories, identities)
         archive = archive_month / f"{key}.md"
         archive_text = _render(recorded, body)
+        ledger_text = _ledger_text(ledger)
+        ledger_matches = [
+            line for line in ledger_text.splitlines() if f"Work-Key={key};" in line
+        ]
+        if ledger_matches and (
+            len(ledger_matches) != 1
+            or f"evidence={fingerprint}" not in ledger_matches[0]
+        ):
+            raise ConflictError("ledger already contains conflicting Work-Key")
         if archive.exists():
             existing = _archive_metadata(archive, key)
             if existing.get("finalizeFingerprint") != fingerprint:
                 raise ConflictError("existing archive conflicts with finalization")
+            archived_at = existing.get("finalizedAt")
+            if not isinstance(archived_at, str) or not archived_at:
+                raise ConflictError("existing archive conflicts with finalization")
+            timestamp = archived_at
         else:
             try:
                 create_text_exclusive(archive, archive_text, validate=validate_outputs)
             except FileExistsError as error:
                 raise ConflictError("archive was created concurrently") from error
+            except OSError as error:
+                raise ConfigError("unable to publish archive") from error
         relative = archive.relative_to(root).as_posix()
         row = _ledger_row(timestamp, key, verification, relative, fingerprint)
         _append_ledger(ledger, row, key, fingerprint, validate_outputs)

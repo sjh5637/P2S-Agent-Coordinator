@@ -59,20 +59,15 @@ _GENERATION_ARCHIVE = re.compile(r"(.+)\.r([1-9][0-9]{0,2})")
 _TOP_LEVEL_STATUS = re.compile(
     r"^-[ \t]+상태:[ \t]*`?([a-z]+(?:-[a-z]+)*)`?(?:[ \t].*)?$"
 )
-_RECORDED_COMMIT = re.compile(
-    r"(?<![0-9A-Za-z])([0-9a-f]{7,64})(?![0-9A-Za-z])", re.IGNORECASE
-)
-_EXPLICIT_GIT_CONTEXT = re.compile(
-    r"(?:현재[ \t]+HEAD|\bHEAD\b|\bcommits?\b|커밋|\bBASE\b|Git[ \t]*상태)",
+_COMMIT_LABEL = re.compile(
+    r"(?P<label>현재[ \t]+HEAD|\bHEAD\b|\bcommits?\b|커밋|\bBASE\b)"
+    r"[ \t]*(?::|=|#)?[ \t]*",
     re.IGNORECASE,
 )
-_LABELED_COMMIT = re.compile(
-    r"(?:현재[ \t]+HEAD|\bHEAD\b|\bcommits?\b|커밋|\bBASE\b)"
-    r"[ \t]*(?::|=|#)?[ \t]*`?"
-    r"([0-9a-f]{7,64})`?(?![0-9A-Za-z])",
+_COMMIT_LIST_ITEM = re.compile(
+    r"[ \t]*(?:[,/|][ \t]*)?`?([0-9a-f]{7,64})`?(?![0-9A-Za-z])",
     re.IGNORECASE,
 )
-_QUOTED_COMMIT = re.compile(r"`([0-9a-f]{7,64})`")
 _P2S_LEDGER_KEY = re.compile(
     r"^\|[^|]*\|[ \t]*finalized[ \t]*\|[ \t]*Work-Key=([^;]+);"
 )
@@ -477,16 +472,22 @@ def _recorded_commits(
         for entry in entries:
             candidates: list[str] = []
             for line in entry.splitlines():
-                if _EXPLICIT_GIT_CONTEXT.search(line) is None:
-                    continue
-                candidates.extend(match.group(1) for match in _LABELED_COMMIT.finditer(line))
-                candidates.extend(match.group(1) for match in _QUOTED_COMMIT.finditer(line))
-                candidates.extend(
-                    match.group(1)
-                    for match in _RECORDED_COMMIT.finditer(line)
-                    if any(character.isdigit() for character in match.group(1))
-                    and any(character.lower() in "abcdef" for character in match.group(1))
-                )
+                labels = tuple(_COMMIT_LABEL.finditer(line))
+                for index, label in enumerate(labels):
+                    end = (
+                        labels[index + 1].start()
+                        if index + 1 < len(labels)
+                        else len(line)
+                    )
+                    position = label.end()
+                    while position < end:
+                        item = _COMMIT_LIST_ITEM.match(line, position, end)
+                        if item is None:
+                            break
+                        candidates.append(item.group(1))
+                        position = item.end()
+                        if label.group("label").casefold() not in {"commits", "커밋"}:
+                            break
             for commit in candidates:
                 commit = commit.lower()
                 if commit in seen:

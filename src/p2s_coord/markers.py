@@ -61,11 +61,4 @@ def remove_marker(document: str) -> str:
 
     start = sum(len(line) for line in lines[:start_line])
     end = sum(len(line) for line in lines[: end_line + 1])
-    newline = "\r\n" if "\r\n" in document else "\n"
-    prefix = document[:start].rstrip("\r\n")
-    suffix = document[end:].lstrip("\r\n")
-    if prefix and suffix:
-        return prefix + newline + suffix
-    if prefix:
-        return prefix + newline
-    return suffix
+    return document[:start] + document[end:]

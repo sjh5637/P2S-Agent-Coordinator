@@ -329,6 +329,68 @@ def test_recorded_commit_extraction_supports_multiple_hashes_on_labeled_line(
     )
 
 
+def test_recorded_commit_extraction_supports_korean_commit_list_label(
+    git_repo: Path,
+) -> None:
+    first = git(git_repo, "rev-parse", "HEAD")
+    (git_repo / "README.md").write_text("next\n", encoding="utf-8")
+    git(git_repo, "add", "README.md")
+    git(git_repo, "commit", "--quiet", "-m", "next")
+    second = git(git_repo, "rev-parse", "HEAD")
+    _legacy(
+        git_repo,
+        "- Work-Key: `work`\n"
+        "- 상태: `verified-complete`\n"
+        f"- 커밋 {first}, {second}\n",
+    )
+
+    plan = build_migration_plan(git_repo)
+
+    assert plan.metadata["recordedCommits"]["work"] == (
+        {"commit": first, "reachable": True},
+        {"commit": second, "reachable": True},
+    )
+
+
+def test_recorded_commit_extraction_ignores_checksum_on_git_status_line(
+    git_repo: Path,
+) -> None:
+    _legacy(
+        git_repo,
+        "- Work-Key: `work`\n"
+        "- 상태: `verified-complete`\n"
+        "- Git 상태: clean; file sha deadbeef1\n",
+    )
+
+    plan = build_migration_plan(git_repo)
+
+    assert plan.metadata["recordedCommits"]["work"] == ()
+
+
+def test_recorded_commit_extraction_only_takes_hashes_bound_to_commit_labels(
+    git_repo: Path,
+) -> None:
+    first = git(git_repo, "rev-parse", "HEAD")
+    (git_repo / "README.md").write_text("next\n", encoding="utf-8")
+    git(git_repo, "add", "README.md")
+    git(git_repo, "commit", "--quiet", "-m", "next")
+    second = git(git_repo, "rev-parse", "HEAD")
+    _legacy(
+        git_repo,
+        "- Work-Key: `work`\n"
+        "- 상태: `verified-complete`\n"
+        f"- Git 상태: clean; file sha deadbeef1; HEAD `{first}` cafe1234\n"
+        f"- 커밋: `{second}`; artifact sha cafe1234\n",
+    )
+
+    plan = build_migration_plan(git_repo)
+
+    assert plan.metadata["recordedCommits"]["work"] == (
+        {"commit": first, "reachable": True},
+        {"commit": second, "reachable": True},
+    )
+
+
 def test_legacy_ledger_only_key_participates_in_duplicate_and_transition_guards(
     git_repo: Path,
 ) -> None:
@@ -618,7 +680,7 @@ def test_detach_plan_removes_only_managed_markers_and_preserves_records(
     )
 
     apply_plan(plan)
-    assert agents.read_text(encoding="utf-8") == "before\nafter\n"
+    assert agents.read_text(encoding="utf-8") == "before\n\n\nafter\n"
     assert claude.read_text(encoding="utf-8") == "untouched\n"
     assert records.read_text(encoding="utf-8") == "kept"
     assert log.read_bytes() == log_before
@@ -629,6 +691,27 @@ def test_remove_marker_rejects_malformed_or_inline_markers() -> None:
         remove_marker(f"prefix {START_MARKER}\nbody\n{END_MARKER}\n")
     with pytest.raises(ValueError, match="malformed|duplicate"):
         remove_marker(f"{START_MARKER}\none\n{END_MARKER}\n{START_MARKER}\ntwo\n{END_MARKER}\n")
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        (
+            f"before\n\n{START_MARKER}\nmanaged\n{END_MARKER}\n\n\nafter\n",
+            "before\n\n\n\nafter\n",
+        ),
+        (
+            f"before\r\n\r\n{START_MARKER}\r\nmanaged\r\n{END_MARKER}\r\n\r\nafter\r\n",
+            "before\r\n\r\n\r\nafter\r\n",
+        ),
+        (f"before\n{START_MARKER}\nmanaged\n{END_MARKER}", "before\n"),
+        (f"{START_MARKER}\nmanaged\n{END_MARKER}\nafter", "after"),
+    ],
+)
+def test_remove_marker_preserves_every_character_outside_marker_block(
+    document: str, expected: str
+) -> None:
+    assert remove_marker(document) == expected
 
 
 def test_reopen_preserves_archive_and_history_and_is_idempotent(

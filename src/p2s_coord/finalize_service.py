@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import re
 from typing import Any, Callable
 
 from .atomic import (
+    atomic_write_bytes,
     atomic_write_text,
     create_text_exclusive,
     recoverable_lock,
@@ -19,7 +21,7 @@ from .atomic import (
 )
 from .config import load_config
 from .context_service import _validated_work_key
-from .errors import ConfigError, ConflictError
+from .errors import ConfigError, ConflictError, StateConsistencyError
 from .handoff_service import (
     _directory_identity,
     _validate_items,
@@ -517,9 +519,10 @@ def _update_active(
     claimless_metadata: dict[str, object] | None = None,
     summary: str = "",
     ttl_minutes: int = 120,
+    locked: bool = False,
 ) -> None:
     store = ActiveIndexStore(root)
-    with recoverable_lock(store.lock_path):
+    with (nullcontext() if locked else recoverable_lock(store.lock_path)):
         records = store.load()
         found = False
         updated: list[dict[str, Any]] = []
@@ -909,25 +912,60 @@ def finalize(
                 (line.strip() for line in reversed(body.splitlines()) if line.strip()),
                 key,
             )
-            _update_active(
-                root,
-                key,
-                next_lifecycle,
-                "partial",
-                items,
-                timestamp,
-                claimless_metadata=metadata if claimless else None,
-                summary=summary,
-                ttl_minutes=ttl_minutes,
-            )
-            try:
-                atomic_write_text(
-                    handoff_path,
-                    _render(recorded, body),
-                    validate=validate_handoff,
+            store = ActiveIndexStore(root)
+            with recoverable_lock(store.lock_path, validate=validate_lock):
+                active_existed = store.path.exists()
+                active_before = store.path.read_bytes() if active_existed else b""
+                handoff_before = _read_regular_bounded(
+                    handoff_path, _MAX_HANDOFF_BYTES, "handoff"
                 )
-            except OSError as error:
-                raise ConfigError("unable to update partial handoff") from error
+                try:
+                    atomic_write_text(
+                        handoff_path,
+                        _render(recorded, body),
+                        validate=validate_handoff,
+                    )
+                    _update_active(
+                        root,
+                        key,
+                        next_lifecycle,
+                        "partial",
+                        items,
+                        timestamp,
+                        claimless_metadata=metadata if claimless else None,
+                        summary=summary,
+                        ttl_minutes=ttl_minutes,
+                        locked=True,
+                    )
+                except BaseException as primary_error:
+                    try:
+                        if active_existed:
+                            atomic_write_bytes(
+                                store.path,
+                                active_before,
+                                validate=validate_lock,
+                            )
+                        else:
+                            if store.path.exists():
+                                unlink_if_unchanged(
+                                    store.path,
+                                    store.path.stat(follow_symlinks=False),
+                                    validate=validate_lock,
+                                )
+                        atomic_write_bytes(
+                            handoff_path,
+                            handoff_before,
+                            validate=validate_handoff,
+                        )
+                    except BaseException as rollback_error:
+                        raise StateConsistencyError(
+                            "partial finalization", primary_error, rollback_error
+                        ) from rollback_error
+                    if isinstance(primary_error, OSError):
+                        raise ConfigError(
+                            "unable to update partial handoff"
+                        ) from primary_error
+                    raise
             return
         recorded["lifecycle"] = "archived"
         fingerprint = _artifact_fingerprint(recorded, body)

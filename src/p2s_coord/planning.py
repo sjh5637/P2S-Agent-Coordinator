@@ -3,12 +3,13 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from pathlib import PurePosixPath, PureWindowsPath
 from types import MappingProxyType
 from typing import Any, Callable, Mapping
 
-from .atomic import atomic_write_bytes, atomic_write_text
+from .atomic import atomic_write_bytes, atomic_write_text, unlink_if_unchanged
 from .errors import PlanChangedError
 
 
@@ -320,7 +321,40 @@ def apply_plan(plan: MutationPlan) -> None:
             or canonical_path != mutation.canonical_path
         ):
             raise PlanChangedError(f"{mutation.relative_path} changed after planning")
-        return plan.repo / mutation.relative_path
+        return plan.repo / mutation.canonical_path
+
+    def validate_before_target(mutation: PlannedMutation) -> None:
+        target = checked_target(mutation)
+        current = target.read_bytes() if target.exists() else b""
+        if target.exists() != mutation.existed or _digest(current) != mutation.before_hash:
+            raise PlanChangedError(f"{mutation.relative_path} changed after planning")
+
+    def checked_rollback_target(mutation: PlannedMutation) -> Path:
+        try:
+            _, canonical_path, comparison_key = _safe_path(
+                plan.repo, mutation.canonical_path
+            )
+        except ValueError as error:
+            raise PlanChangedError(
+                f"{mutation.relative_path} changed before rollback"
+            ) from error
+        if (
+            comparison_key != mutation.comparison_key
+            or canonical_path != mutation.canonical_path
+        ):
+            raise PlanChangedError(
+                f"{mutation.relative_path} changed before rollback"
+            )
+        return plan.repo / mutation.canonical_path
+
+    def validate_written_target(mutation: PlannedMutation) -> Path:
+        target = checked_rollback_target(mutation)
+        current = target.read_bytes() if target.exists() else b""
+        if not target.exists() or _digest(current) != mutation.after_hash:
+            raise PlanChangedError(
+                f"{mutation.relative_path} changed before rollback"
+            )
+        return target
 
     for observation in plan.repository_observations:
         current = observation.reader(plan.repo)
@@ -349,30 +383,79 @@ def apply_plan(plan: MutationPlan) -> None:
                 f"{observation.relative_path} changed after planning"
             )
     for mutation in plan.mutations:
-        target = checked_target(mutation)
-        current = target.read_bytes() if target.exists() else b""
-        if target.exists() != mutation.existed or _digest(current) != mutation.before_hash:
-            raise PlanChangedError(f"{mutation.relative_path} changed after planning")
+        validate_before_target(mutation)
     absent_parents: set[Path] = set()
     for mutation in plan.mutations:
         parent = (plan.repo / mutation.relative_path).parent
         while parent != plan.repo and not parent.exists():
             absent_parents.add(parent)
             parent = parent.parent
-    written: list[PlannedMutation] = []
+    written: list[tuple[PlannedMutation, os.stat_result]] = []
     try:
         for mutation in plan.mutations:
             target = checked_target(mutation)
-            atomic_write_text(target, mutation.after_text)
-            written.append(mutation)
+            validate = lambda mutation=mutation: checked_target(mutation)
+            prepublication_rejected = False
+
+            def pre_publish_validate(mutation=mutation) -> None:
+                nonlocal prepublication_rejected
+                try:
+                    validate_before_target(mutation)
+                except Exception:
+                    prepublication_rejected = True
+                    raise
+
+            try:
+                atomic_write_text(
+                    target,
+                    mutation.after_text,
+                    validate=validate,
+                    pre_publish_validate=pre_publish_validate,
+                )
+            except Exception:
+                if prepublication_rejected:
+                    # A rejected precondition cannot have published this write,
+                    # even when a concurrent edit matches the planned output.
+                    raise
+                try:
+                    rollback_target = checked_rollback_target(mutation)
+                    current = (
+                        rollback_target.read_bytes()
+                        if rollback_target.exists()
+                        else b""
+                    )
+                    if (
+                        rollback_target.exists()
+                        and _digest(current) == mutation.after_hash
+                    ):
+                        written.append(
+                            (mutation, rollback_target.stat(follow_symlinks=False))
+                        )
+                except (OSError, PlanChangedError):
+                    # The original publication error remains the most precise
+                    # report when the canonical target can no longer be bound.
+                    pass
+                raise
+            written.append((mutation, target.stat(follow_symlinks=False)))
     except Exception:
         try:
-            for mutation in reversed(written):
-                target = plan.repo / mutation.canonical_path
+            for mutation, written_stat in reversed(written):
+                target = checked_rollback_target(mutation)
+                validate = lambda mutation=mutation: checked_rollback_target(mutation)
+                pre_publish_validate = (
+                    lambda mutation=mutation: validate_written_target(mutation)
+                )
                 if mutation.existed:
-                    atomic_write_bytes(target, mutation.before_bytes)
+                    atomic_write_bytes(
+                        target,
+                        mutation.before_bytes,
+                        validate=validate,
+                        pre_publish_validate=pre_publish_validate,
+                    )
                 else:
-                    target.unlink(missing_ok=True)
+                    unlink_if_unchanged(
+                        target, written_stat, validate=validate
+                    )
             for parent in sorted(absent_parents, key=lambda path: len(path.parts), reverse=True):
                 try:
                     parent.rmdir()

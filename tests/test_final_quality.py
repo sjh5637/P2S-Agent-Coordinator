@@ -98,11 +98,11 @@ def test_rollback_restores_canonical_target_after_symlink_alias_swap(
     original = planning.atomic_write_text
     calls = 0
 
-    def swap_alias_then_fail(path: Path, text: str) -> None:
+    def swap_alias_then_fail(path: Path, text: str, **kwargs) -> None:
         nonlocal calls
         calls += 1
         if calls == 1:
-            original(path, text)
+            original(path, text, **kwargs)
             alias.unlink()
             _symlink_or_skip(decoy, alias)
             return
@@ -136,12 +136,12 @@ def test_rollback_removes_only_new_empty_parent_directories(
     original = planning.atomic_write_text
     calls = 0
 
-    def fail_second(path: Path, text: str) -> None:
+    def fail_second(path: Path, text: str, **kwargs) -> None:
         nonlocal calls
         calls += 1
         if calls == 2:
             raise OSError("second write failed")
-        original(path, text)
+        original(path, text, **kwargs)
 
     monkeypatch.setattr(planning, "atomic_write_text", fail_second)
 

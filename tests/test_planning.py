@@ -43,6 +43,49 @@ def test_apply_plan_rejects_changed_target_before_any_write(tmp_path: Path) -> N
     assert second_path.read_text(encoding="utf-8") == "changed concurrently\n"
 
 
+@pytest.mark.parametrize("change", ["modified", "deleted", "created", "matches-after"])
+def test_apply_plan_preserves_later_target_changed_after_first_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    first = tmp_path / "first.txt"
+    second = tmp_path / "second.txt"
+    first.write_bytes(b"first before\r\n")
+    if change != "created":
+        second.write_bytes(b"second before\r\n")
+    plan = MutationPlan.create(
+        tmp_path,
+        (
+            FileMutation.capture(tmp_path, "first.txt", "first after\n"),
+            FileMutation.capture(tmp_path, "second.txt", "second after\n"),
+        ),
+        {},
+    )
+    from p2s_coord import planning
+
+    original = planning.atomic_write_text
+    concurrent_bytes = b"second after\n" if change == "matches-after" else b"concurrent edit\r\n"
+
+    def change_second_after_first(path: Path, text: str, **kwargs) -> None:
+        original(path, text, **kwargs)
+        if path == first:
+            if change == "deleted":
+                second.unlink()
+            else:
+                second.write_bytes(concurrent_bytes)
+
+    monkeypatch.setattr(planning, "atomic_write_text", change_second_after_first)
+
+    with pytest.raises(PlanChangedError, match="second.txt changed after planning"):
+        apply_plan(plan)
+
+    assert first.read_bytes() == b"first before\r\n"
+    if change == "deleted":
+        assert not second.exists()
+    else:
+        assert second.read_bytes() == concurrent_bytes
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
 @pytest.mark.parametrize("path", ["../outside.txt", "/outside.txt", "C:/outside.txt"])
 def test_plan_rejects_paths_outside_the_repository(tmp_path: Path, path: str) -> None:
     with pytest.raises(ValueError, match="repository-relative"):
@@ -123,12 +166,12 @@ def test_apply_plan_rolls_back_all_prior_writes_when_a_later_write_fails(tmp_pat
     original = planning.atomic_write_text
     calls = 0
 
-    def fail_second(path: Path, text: str) -> None:
+    def fail_second(path: Path, text: str, **kwargs) -> None:
         nonlocal calls
         calls += 1
         if calls == 2:
             raise OSError("second write failed")
-        original(path, text)
+        original(path, text, **kwargs)
 
     monkeypatch.setattr(planning, "atomic_write_text", fail_second)
     with pytest.raises(OSError, match="second write failed"):
@@ -136,3 +179,119 @@ def test_apply_plan_rolls_back_all_prior_writes_when_a_later_write_fails(tmp_pat
 
     assert first.read_bytes() == b"first before\r\n"
     assert not second.exists()
+
+
+def test_apply_plan_revalidates_target_at_atomic_publication_boundary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target.txt"
+    target.write_text("before\n", encoding="utf-8")
+    plan = MutationPlan.create(
+        tmp_path,
+        (FileMutation.capture(tmp_path, "target.txt", "after\n"),),
+        {},
+    )
+    from p2s_coord import planning
+
+    original_safe_path = planning._safe_path
+    drifted = False
+    published = False
+
+    def drifting_safe_path(repo: Path, raw_path: str) -> tuple[str, str, str]:
+        relative, canonical, comparison = original_safe_path(repo, raw_path)
+        if drifted:
+            canonical = "../outside/target.txt"
+        return relative, canonical, comparison
+
+    def race_before_publish(path: Path, text: str, *, validate=None, **kwargs) -> None:
+        nonlocal drifted, published
+        assert callable(validate)
+        drifted = True
+        validate()
+        published = True
+
+    monkeypatch.setattr(planning, "_safe_path", drifting_safe_path)
+    monkeypatch.setattr(planning, "atomic_write_text", race_before_publish)
+
+    with pytest.raises(PlanChangedError, match="changed after planning"):
+        apply_plan(plan)
+
+    assert published is False
+    assert target.read_text(encoding="utf-8") == "before\n"
+
+
+def test_apply_plan_revalidates_target_before_rollback_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = tmp_path / "first.txt"
+    first.write_text("first before\n", encoding="utf-8")
+    plan = MutationPlan.create(
+        tmp_path,
+        (
+            FileMutation.capture(tmp_path, "first.txt", "first after\n"),
+            FileMutation.capture(tmp_path, "second.txt", "second after\n"),
+        ),
+        {},
+    )
+    from p2s_coord import planning
+
+    original_safe_path = planning._safe_path
+    original_write = planning.atomic_write_text
+    drifted = False
+    calls = 0
+    rollback_validator_seen = False
+
+    def drifting_safe_path(repo: Path, raw_path: str) -> tuple[str, str, str]:
+        relative, canonical, comparison = original_safe_path(repo, raw_path)
+        if drifted and relative == "first.txt":
+            canonical = "../outside/first.txt"
+        return relative, canonical, comparison
+
+    def fail_second(path: Path, text: str, *, validate=None, **kwargs) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("second write failed")
+        original_write(path, text, validate=validate, **kwargs)
+
+    def guarded_rollback(path: Path, data: bytes, *, validate=None, **kwargs) -> None:
+        nonlocal drifted, rollback_validator_seen
+        assert callable(validate)
+        rollback_validator_seen = True
+        drifted = True
+        validate()
+        pytest.fail("unsafe rollback write passed validation")
+
+    monkeypatch.setattr(planning, "_safe_path", drifting_safe_path)
+    monkeypatch.setattr(planning, "atomic_write_text", fail_second)
+    monkeypatch.setattr(planning, "atomic_write_bytes", guarded_rollback)
+
+    with pytest.raises(RuntimeError, match="rollback failed"):
+        apply_plan(plan)
+
+    assert rollback_validator_seen is True
+    assert first.read_text(encoding="utf-8") == "first after\n"
+
+
+def test_apply_plan_rolls_back_current_mutation_after_post_publish_validation_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"before\r\n")
+    plan = MutationPlan.create(
+        tmp_path,
+        (FileMutation.capture(tmp_path, "target.txt", "after\n"),),
+        {},
+    )
+    from p2s_coord import planning
+
+    def publish_then_fail(path: Path, text: str, *, validate=None, **kwargs) -> None:
+        path.write_text(text, encoding="utf-8", newline="")
+        raise PlanChangedError("post-publication validation failed")
+
+    monkeypatch.setattr(planning, "atomic_write_text", publish_then_fail)
+
+    with pytest.raises(PlanChangedError, match="post-publication"):
+        apply_plan(plan)
+
+    assert target.read_bytes() == b"before\r\n"

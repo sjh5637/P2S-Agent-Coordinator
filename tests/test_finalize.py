@@ -7,7 +7,7 @@ import pytest
 from conftest import git
 import p2s_coord.finalize_service as finalize_module
 from p2s_coord.config import default_config
-from p2s_coord.errors import ConfigError, ConflictError
+from p2s_coord.errors import ConfigError, ConflictError, StateConsistencyError
 from p2s_coord.finalize_service import TERMINAL_ITEM_RESULTS, consume, finalize, memory_required
 from p2s_coord.handoff_service import create_handoff
 from p2s_coord.state_store import ActiveIndexStore
@@ -332,6 +332,178 @@ def test_partial_write_uses_directory_identity_validator(
     monkeypatch.setattr(finalize_module, "atomic_write_text", capture)
     finalize(git_repo, "work", "partial", "not-required", success_evidence(git_repo), "active")
     assert validated
+
+
+def test_partial_handoff_write_failure_restores_exact_active_index_bytes(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    handoff_before = handoff.read_bytes()
+    active_path = git_repo / ".agent-coordination" / "runtime" / "active.json"
+    active_before = (
+        json.dumps({"records": [active_record()]}, separators=(",", ":"))
+        + "\r\n"
+    ).encode("utf-8")
+    active_path.write_bytes(active_before)
+    original = finalize_module.atomic_write_text
+
+    def fail_handoff(path: Path, *args, **kwargs):
+        if Path(path) == handoff:
+            raise OSError("injected partial handoff failure")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(finalize_module, "atomic_write_text", fail_handoff)
+
+    with pytest.raises(ConfigError, match="partial handoff"):
+        finalize(
+            git_repo,
+            "work",
+            "partial",
+            "not-required",
+            success_evidence(git_repo),
+            "blocked",
+        )
+
+    assert active_path.read_bytes() == active_before
+    assert handoff.read_bytes() == handoff_before
+
+
+def test_partial_finalize_publishes_handoff_before_active_index(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ActiveIndexStore(git_repo).replace([active_record()])
+    events: list[str] = []
+    original_handoff_write = finalize_module.atomic_write_text
+    original_active_replace = ActiveIndexStore.replace
+
+    def record_handoff(path: Path, *args, **kwargs):
+        if Path(path) == handoff:
+            events.append("handoff")
+        return original_handoff_write(path, *args, **kwargs)
+
+    def record_active(self, *args, **kwargs):
+        events.append("active")
+        return original_active_replace(self, *args, **kwargs)
+
+    monkeypatch.setattr(finalize_module, "atomic_write_text", record_handoff)
+    monkeypatch.setattr(ActiveIndexStore, "replace", record_active)
+
+    finalize(
+        git_repo,
+        "work",
+        "partial",
+        "not-required",
+        success_evidence(git_repo),
+        "blocked",
+    )
+
+    assert events == ["handoff", "active"]
+
+
+def test_partial_active_post_publish_failure_restores_both_originals(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ActiveIndexStore(git_repo).replace([active_record()])
+    handoff_before = handoff.read_bytes()
+    active_path = git_repo / ".agent-coordination" / "runtime" / "active.json"
+    active_before = active_path.read_bytes()
+    original = ActiveIndexStore.replace
+
+    def publish_then_fail(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        raise OSError("injected active post-publish failure")
+
+    monkeypatch.setattr(ActiveIndexStore, "replace", publish_then_fail)
+
+    with pytest.raises(ConfigError, match="active index"):
+        finalize(
+            git_repo,
+            "work",
+            "partial",
+            "not-required",
+            success_evidence(git_repo),
+            "blocked",
+        )
+
+    assert active_path.read_bytes() == active_before
+    assert handoff.read_bytes() == handoff_before
+
+
+def test_partial_handoff_first_crash_state_converges_on_retry(
+    git_repo: Path,
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ActiveIndexStore(git_repo).replace([active_record()])
+    evidence_path = success_evidence(git_repo)
+    evidence_data = json.loads(evidence_path.read_text(encoding="utf-8"))
+    metadata = consume(git_repo, "work").metadata
+    body = handoff.read_text(encoding="utf-8").split("\n---\n", 1)[1]
+    interrupted = dict(metadata)
+    interrupted["items"] = [dict(metadata["items"][0], verification="complete")]
+    interrupted["lifecycle"] = "blocked"
+    interrupted["verificationResult"] = "partial"
+    interrupted["memoryDisposition"] = "not-required"
+    interrupted["evidence"] = evidence_data
+    interrupted["finalizedAt"] = NOW
+    interrupted["finalizeFingerprint"] = finalize_module._artifact_fingerprint(
+        interrupted, body
+    )
+    handoff.write_text(
+        finalize_module._render(interrupted, body),
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert ActiveIndexStore(git_repo).load()[0]["lifecycleState"] == "handoff-pending"
+
+    finalize(
+        git_repo,
+        "work",
+        "partial",
+        "not-required",
+        evidence_path,
+        "blocked",
+    )
+
+    record = ActiveIndexStore(git_repo).load()[0]
+    assert record["lifecycleState"] == "blocked"
+    assert record["verificationResult"] == "partial"
+    assert consume(git_repo, "work").metadata["lifecycle"] == "blocked"
+
+
+def test_partial_rollback_failure_raises_state_consistency_error(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    ActiveIndexStore(git_repo).replace([active_record()])
+
+    def fail_handoff(path: Path, *args, **kwargs):
+        if Path(path) == handoff:
+            raise OSError("injected handoff failure")
+        raise AssertionError("unexpected text write")
+
+    def fail_rollback(*args, **kwargs):
+        raise OSError("injected rollback failure")
+
+    monkeypatch.setattr(finalize_module, "atomic_write_text", fail_handoff)
+    monkeypatch.setattr(finalize_module, "atomic_write_bytes", fail_rollback)
+
+    with pytest.raises(StateConsistencyError, match="partial finalization"):
+        finalize(
+            git_repo,
+            "work",
+            "partial",
+            "not-required",
+            success_evidence(git_repo),
+            "blocked",
+        )
 
 def test_conflicting_archive_is_controlled(git_repo: Path) -> None:
     write_config(git_repo)

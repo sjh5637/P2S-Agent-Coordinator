@@ -162,6 +162,39 @@ def test_create_json_exclusive_concurrently_publishes_exactly_once(tmp_path: Pat
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_atomic_write_text_checks_before_content_only_before_publication(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"before")
+    observations: list[bytes] = []
+
+    def validate_before() -> None:
+        observations.append(target.read_bytes())
+        assert observations == [b"before"]
+
+    atomic_write_text(target, "after", pre_publish_validate=validate_before)
+
+    assert observations == [b"before"]
+    assert target.read_bytes() == b"after"
+
+
+def test_atomic_write_text_preserves_target_when_prepublication_check_fails(
+    tmp_path: Path,
+) -> None:
+    target = tmp_path / "target.txt"
+    target.write_bytes(b"concurrent edit")
+
+    def reject_changed_content() -> None:
+        raise RuntimeError("content changed")
+
+    with pytest.raises(RuntimeError, match="content changed"):
+        atomic_write_text(target, "after", pre_publish_validate=reject_changed_content)
+
+    assert target.read_bytes() == b"concurrent edit"
+    assert not list(tmp_path.glob(".*.tmp"))
+
+
 def test_exclusive_lock_reports_busy_and_cleans_up(tmp_path: Path) -> None:
     lock = tmp_path / "locks" / "active.lock"
     with exclusive_lock(lock):

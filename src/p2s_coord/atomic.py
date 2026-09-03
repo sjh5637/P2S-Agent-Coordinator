@@ -62,6 +62,7 @@ def _publish_posix(
     *,
     exclusive: bool,
     validate: Callable[[], None] | None,
+    pre_publish_validate: Callable[[], None] | None,
 ) -> None:
     parent_fd = _open_parent_fd(path.parent)
     temporary_name = ""
@@ -73,6 +74,8 @@ def _publish_posix(
             os.fsync(temporary.fileno())
         if validate is not None:
             validate()
+        if pre_publish_validate is not None:
+            pre_publish_validate()
         if exclusive:
             os.link(
                 temporary_name,
@@ -321,6 +324,7 @@ if os.name == "nt":
         *,
         exclusive: bool,
         validate: Callable[[], None] | None,
+        pre_publish_validate: Callable[[], None] | None,
     ) -> None:
         parent_handle = _win_open_parent(path.parent)
         file_handle = _INVALID_HANDLE
@@ -353,6 +357,8 @@ if os.name == "nt":
             native_handle = msvcrt.get_osfhandle(descriptor)
             if validate is not None:
                 validate()
+            if pre_publish_validate is not None:
+                pre_publish_validate()
             _win_set_name(
                 native_handle,
                 _FILE_LINK_INFO if exclusive else _FILE_RENAME_INFO,
@@ -385,11 +391,24 @@ def _publish_bound(
     *,
     exclusive: bool,
     validate: Callable[[], None] | None,
+    pre_publish_validate: Callable[[], None] | None = None,
 ) -> None:
     if os.name == "nt":
-        _publish_windows(path, data, exclusive=exclusive, validate=validate)
+        _publish_windows(
+            path,
+            data,
+            exclusive=exclusive,
+            validate=validate,
+            pre_publish_validate=pre_publish_validate,
+        )
     else:
-        _publish_posix(path, data, exclusive=exclusive, validate=validate)
+        _publish_posix(
+            path,
+            data,
+            exclusive=exclusive,
+            validate=validate,
+            pre_publish_validate=pre_publish_validate,
+        )
 
 
 def _bound_path(path: Path, validate: Callable[[], None] | None) -> Path:
@@ -399,7 +418,11 @@ def _bound_path(path: Path, validate: Callable[[], None] | None) -> Path:
 
 
 def atomic_write_text(
-    path: Path, text: str, *, validate: Callable[[], None] | None = None
+    path: Path,
+    text: str,
+    *,
+    validate: Callable[[], None] | None = None,
+    pre_publish_validate: Callable[[], None] | None = None,
 ) -> None:
     """Durably write text by replacing the target with a same-directory temporary file."""
     if validate is not None:
@@ -412,6 +435,7 @@ def atomic_write_text(
         text.encode("utf-8"),
         exclusive=False,
         validate=validate,
+        pre_publish_validate=pre_publish_validate,
     )
 
 
@@ -432,10 +456,26 @@ def create_text_exclusive(
     )
 
 
-def atomic_write_bytes(path: Path, data: bytes) -> None:
+def atomic_write_bytes(
+    path: Path,
+    data: bytes,
+    *,
+    validate: Callable[[], None] | None = None,
+    pre_publish_validate: Callable[[], None] | None = None,
+) -> None:
     """Durably replace a target with exact bytes."""
+    if validate is not None:
+        validate()
     path.parent.mkdir(parents=True, exist_ok=True)
-    _publish_bound(_bound_path(path, None), data, exclusive=False, validate=None)
+    if validate is not None:
+        validate()
+    _publish_bound(
+        _bound_path(path, validate),
+        data,
+        exclusive=False,
+        validate=validate,
+        pre_publish_validate=pre_publish_validate,
+    )
 
 
 def atomic_write_json(path: Path, data: dict[str, Any]) -> None:

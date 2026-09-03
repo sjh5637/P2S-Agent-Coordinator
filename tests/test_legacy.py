@@ -366,6 +366,102 @@ def test_legacy_ledger_table_unknown_state_cannot_bypass_duplicate_guard(
     assert detect_duplicate_keys(tmp_path) == ("future-state-key",)
 
 
+def test_math_play_style_ledger_only_rows_are_classified_and_migrated(
+    git_repo: Path,
+) -> None:
+    terminal_row = (
+        "| `ledger-done` | `accepted-no-change` | 2026-08-31 | no change | memory | kept |"
+    )
+    partial_row = (
+        "| `ledger-pending` | `verified-partial` | 2026-08-31 | device E2E | none | pending |"
+    )
+    (git_repo / "AGENT_WORK_LEDGER.md").write_text(
+        "| Work-Key | 상태 | 마지막 확인 | 근거 | 메모리 정본 | 비고 |\n"
+        "|---|---|---|---|---|---|\n"
+        + terminal_row
+        + "\n"
+        + partial_row
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert classify_legacy_entries(git_repo) == {
+        "ledger-done": "terminal",
+        "ledger-pending": "active",
+    }
+    plan = build_migration_plan(git_repo)
+    assert plan.metadata["classifications"] == {
+        "ledger-done": "terminal",
+        "ledger-pending": "active",
+    }
+    assert plan.metadata["requiresUserReview"] == ("ledger-pending",)
+    assert [item.relative_path for item in plan.mutations] == [
+        ".agent-coordination/archive/legacy/ledger-done.md"
+    ]
+    assert terminal_row in plan.mutations[0].after_text
+    assert "AGENT_WORK_LEDGER.md" in plan.mutations[0].after_text
+
+
+def test_log_explicit_latest_state_wins_and_missing_state_falls_back_to_ledger(
+    tmp_path: Path,
+) -> None:
+    _legacy(
+        tmp_path,
+        "- Work-Key: `explicit`\n- 상태: `verified-partial`\n"
+        "- Work-Key: `fallback`\n- 설명만 있음\n",
+    )
+    (tmp_path / "AGENT_WORK_LEDGER.md").write_text(
+        "| Work-Key | 상태 | 근거 |\n"
+        "|---|---|---|\n"
+        "| `explicit` | `verified-complete` | stale |\n"
+        "| `fallback` | `reported` | pending |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert classify_legacy_entries(tmp_path) == {
+        "explicit": "active",
+        "fallback": "active",
+    }
+
+
+def test_conflicting_or_unknown_ledger_states_are_ambiguous(tmp_path: Path) -> None:
+    (tmp_path / "AGENT_WORK_LEDGER.md").write_text(
+        "| Work-Key | 상태 | 근거 |\n"
+        "|---|---|---|\n"
+        "| `conflict` | `verified-complete` | first |\n"
+        "| `conflict` | `superseded` | second |\n"
+        "| `unknown` | `verified-review` | future |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    assert classify_legacy_entries(tmp_path) == {
+        "conflict": "ambiguous",
+        "unknown": "ambiguous",
+    }
+
+
+@pytest.mark.parametrize("source", ["log", "ledger"])
+def test_p2s_active_still_rejects_reusing_any_legacy_key(
+    tmp_path: Path, source: str
+) -> None:
+    if source == "log":
+        _legacy(tmp_path, "- Work-Key: `old-key`\n- 상태: `verified-complete`\n")
+    else:
+        (tmp_path / "AGENT_WORK_LEDGER.md").write_text(
+            "| Work-Key | 상태 | 근거 |\n"
+            "|---|---|---|\n"
+            "| `old-key` | `verified-complete` | done |\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+
+    with pytest.raises(ConflictError, match="legacy Work-Key"):
+        ensure_new_key_allowed(tmp_path, "old-key", "p2s-active")
+
+
 def test_duplicate_sets_include_every_legacy_and_p2s_store(tmp_path: Path) -> None:
     keys = ("handoff", "archive", "p2s-ledger", "active", "claim", "legacy-ledger")
     _legacy(

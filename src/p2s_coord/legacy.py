@@ -156,10 +156,25 @@ def legacy_keys(repo: Path) -> set[str]:
     return set(_blocks(Path(repo)))
 
 
-def _ledger_keys_from_source(source: str) -> set[str]:
-    keys = {key for key, _ in _key_occurrences(source, "legacy ledger")}
+def _unquote_cell(value: str) -> str:
+    return (
+        value[1:-1]
+        if len(value) >= 2 and value.startswith("`") and value.endswith("`")
+        else value
+    )
+
+
+def _ledger_entries_from_source(
+    source: str,
+) -> dict[str, tuple[tuple[str | None, str], ...]]:
+    entries: dict[str, list[tuple[str | None, str]]] = {}
+    for key, offset in _key_occurrences(source, "legacy ledger"):
+        end = source.find("\n", offset)
+        end = len(source) if end < 0 else end + 1
+        entries.setdefault(key, []).append((None, source[offset:end]))
     in_work_key_table = False
-    for line in source.splitlines():
+    for original_line in source.splitlines(keepends=True):
+        line = original_line.rstrip("\r\n")
         if len(line.encode("utf-8")) > _MAX_LEGACY_LINE_BYTES:
             raise ConfigError("legacy ledger line is too large for bounded parsing")
         stripped = line.strip()
@@ -171,16 +186,10 @@ def _ledger_keys_from_source(source: str) -> set[str]:
             if in_work_key_table and cells:
                 if re.fullmatch(r":?-{3,}:?", cells[0]) is not None:
                     continue
-                raw_key = cells[0]
-                candidate = (
-                    raw_key[1:-1]
-                    if len(raw_key) >= 2
-                    and raw_key.startswith("`")
-                    and raw_key.endswith("`")
-                    else raw_key
-                )
-                keys.add(_safe_key(candidate))
-                if len(keys) > _MAX_ENTRIES:
+                key = _safe_key(_unquote_cell(cells[0]))
+                state = _unquote_cell(cells[1]) if len(cells) >= 2 else None
+                entries.setdefault(key, []).append((state, original_line))
+                if len(entries) > _MAX_ENTRIES:
                     raise ConfigError(
                         "legacy ledger contains too many Work-Key entries"
                     )
@@ -191,15 +200,25 @@ def _ledger_keys_from_source(source: str) -> set[str]:
         if marker not in line:
             continue
         candidate = line.split(marker, 1)[1].split(";", 1)[0].strip()
-        keys.add(_safe_key(candidate))
-        if len(keys) > _MAX_ENTRIES:
+        key = _safe_key(candidate)
+        entries.setdefault(key, []).append((None, original_line))
+        if len(entries) > _MAX_ENTRIES:
             raise ConfigError("legacy ledger contains too many Work-Key entries")
-    return keys
+    return {key: tuple(values) for key, values in entries.items()}
+
+
+def _ledger_keys_from_source(source: str) -> set[str]:
+    return set(_ledger_entries_from_source(source))
 
 
 def _ledger_keys(repo: Path) -> set[str]:
     source = _read_optional(repo, "AGENT_WORK_LEDGER.md", "legacy ledger")
     return set() if source is None else _ledger_keys_from_source(source)
+
+
+def _ledger_entries(repo: Path) -> dict[str, tuple[tuple[str | None, str], ...]]:
+    source = _read_optional(repo, "AGENT_WORK_LEDGER.md", "legacy ledger")
+    return {} if source is None else _ledger_entries_from_source(source)
 
 
 def _file_key(path: Path, *, allow_generation: bool) -> str:
@@ -316,40 +335,59 @@ def detect_duplicate_keys(repo: Path) -> tuple[str, ...]:
     return tuple(sorted(legacy & p2s_keys(root)))
 
 
+def _state_classification(state: str | None) -> str:
+    if state in {"verified-complete", "accepted-no-change", "superseded"}:
+        return "terminal"
+    if state in {"reported", "partial", "verified-partial", "active"}:
+        return "active"
+    if state == "ignored":
+        return "ignored"
+    return "ambiguous"
+
+
+def _ledger_classification(
+    entries: tuple[tuple[str | None, str], ...] | None,
+) -> str:
+    if not entries:
+        return "ambiguous"
+    states = {state for state, _ in entries}
+    if len(states) != 1:
+        return "ambiguous"
+    classifications = {_state_classification(state) for state, _ in entries}
+    if "ambiguous" in classifications or len(classifications) != 1:
+        return "ambiguous"
+    return next(iter(classifications))
+
+
 def _classify(
-    blocks: dict[str, tuple[str, ...]], ledger: set[str]
+    blocks: dict[str, tuple[str, ...]],
+    ledger: dict[str, tuple[tuple[str | None, str], ...]],
 ) -> dict[str, str]:
     classifications: dict[str, str] = {}
-    for key, pieces in blocks.items():
-        latest = pieces[-1]
-        states = [
-            match.group(1)
-            for line in latest.splitlines()
-            if (match := _TOP_LEVEL_STATUS.fullmatch(line)) is not None
-        ]
+    for key in sorted(set(blocks) | set(ledger)):
+        pieces = blocks.get(key)
+        if pieces is not None:
+            latest = pieces[-1]
+            states = [
+                match.group(1)
+                for line in latest.splitlines()
+                if (match := _TOP_LEVEL_STATUS.fullmatch(line)) is not None
+            ]
+        else:
+            states = []
         if len(states) > 1:
             classification = "ambiguous"
-        elif states == ["verified-complete"]:
-            classification = "terminal"
-        elif states and states[0] in {
-            "reported", "partial", "verified-partial", "active"
-        }:
-            classification = "active"
-        elif states == ["ignored"]:
-            classification = "ignored"
         elif states:
-            classification = "ambiguous"
-        elif key in ledger:
-            classification = "terminal"
+            classification = _state_classification(states[0])
         else:
-            classification = "ambiguous"
+            classification = _ledger_classification(ledger.get(key))
         classifications[key] = classification
     return classifications
 
 
 def classify_legacy_entries(repo: Path) -> dict[str, str]:
     root = Path(repo)
-    return _classify(_blocks(root), _ledger_keys(root))
+    return _classify(_blocks(root), _ledger_entries(root))
 
 
 def _git_output(root: Path, *args: str, limit: int = 64 * 1024) -> bytes:
@@ -445,9 +483,18 @@ def build_migration_plan(repo: Path) -> MutationPlan:
     log_source = _read_optional(root, "AGENT_WORK_LOG.md", "legacy log")
     ledger_source = _read_optional(root, "AGENT_WORK_LEDGER.md", "legacy ledger")
     blocks = {} if log_source is None else _blocks_from_source(log_source)
-    ledger = set() if ledger_source is None else _ledger_keys_from_source(ledger_source)
-    classifications = _classify(blocks, ledger)
-    recorded_commits = _recorded_commits(root, blocks)
+    ledger_entries = (
+        {} if ledger_source is None else _ledger_entries_from_source(ledger_source)
+    )
+    ledger = set(ledger_entries)
+    classifications = _classify(blocks, ledger_entries)
+    recorded_sources = dict(blocks)
+    for key, entries in ledger_entries.items():
+        recorded_sources[key] = (
+            *recorded_sources.get(key, ()),
+            *(row for _, row in entries),
+        )
+    recorded_commits = _recorded_commits(root, recorded_sources)
     for key, commits in recorded_commits.items():
         if classifications.get(key) == "terminal" and any(
             not commit["reachable"] for commit in commits
@@ -465,10 +512,23 @@ def build_migration_plan(repo: Path) -> MutationPlan:
         relative = f".agent-coordination/archive/legacy/{key}.md"
         target = root / Path(relative)
         _reject_linked_components(target, "legacy migration target")
+        sources: list[str] = []
+        preserved: list[str] = []
+        if key in blocks:
+            sources.append("AGENT_WORK_LOG.md")
+            preserved.append(
+                "## Source: AGENT_WORK_LOG.md\n\n" + "".join(blocks[key])
+            )
+        if key in ledger_entries:
+            sources.append("AGENT_WORK_LEDGER.md")
+            preserved.append(
+                "## Source: AGENT_WORK_LEDGER.md\n\n"
+                + "".join(row for _, row in ledger_entries[key])
+            )
         metadata = {
             "schemaVersion": 1,
             "workKey": key,
-            "source": "AGENT_WORK_LOG.md",
+            "source": " + ".join(sources),
             "migrationClassification": classification,
         }
         body = (
@@ -476,7 +536,7 @@ def build_migration_plan(repo: Path) -> MutationPlan:
             + json.dumps(metadata, ensure_ascii=False, sort_keys=True)
             + "\n---\n"
             + f"# Legacy migration candidate: {key}\n\n"
-            + "".join(blocks[key])
+            + "\n\n".join(preserved)
         )
         if len(body.encode("utf-8")) > _MAX_SOURCE_BYTES:
             raise ConfigError("legacy migration candidate is too large")
@@ -554,7 +614,7 @@ def ensure_new_key_allowed(repo: Path, work_key: str, legacy_state: str) -> None
     p2s = p2s_keys(Path(repo))
     if key in legacy and key in p2s:
         raise ConflictError(f"Work-Key exists in legacy and P2S: {key}")
-    if legacy_state == "transition" and key in legacy:
+    if legacy_state in {"transition", "p2s-active"} and key in legacy:
         raise ConflictError(f"legacy Work-Key must finish or migrate first: {key}")
 
 

@@ -38,3 +38,34 @@ def upsert_marker(document: str, content: str) -> str:
     end_suffix = lines[end_line][len(END_MARKER) :]
     block = f"{START_MARKER}{newline}{body}{newline}{END_MARKER}{end_suffix}"
     return document[:start] + block + document[end:]
+
+
+def remove_marker(document: str) -> str:
+    """Remove exactly one managed marker block while preserving other content."""
+    lines = document.splitlines(keepends=True)
+    marker_lines = [line.rstrip("\r\n") for line in lines]
+    starts = marker_lines.count(START_MARKER)
+    ends = marker_lines.count(END_MARKER)
+    if (START_MARKER in document and starts != document.count(START_MARKER)) or (
+        END_MARKER in document and ends != document.count(END_MARKER)
+    ):
+        raise ValueError("malformed P2S marker block")
+    if starts != ends or starts > 1:
+        raise ValueError("duplicate or malformed P2S marker block")
+    if starts == 0:
+        return document
+    start_line = marker_lines.index(START_MARKER)
+    end_line = marker_lines.index(END_MARKER)
+    if end_line < start_line:
+        raise ValueError("malformed P2S marker block")
+
+    start = sum(len(line) for line in lines[:start_line])
+    end = sum(len(line) for line in lines[: end_line + 1])
+    newline = "\r\n" if "\r\n" in document else "\n"
+    prefix = document[:start].rstrip("\r\n")
+    suffix = document[end:].lstrip("\r\n")
+    if prefix and suffix:
+        return prefix + newline + suffix
+    if prefix:
+        return prefix + newline
+    return suffix

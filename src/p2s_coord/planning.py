@@ -111,9 +111,53 @@ class PlannedMutation:
 
 
 @dataclass(frozen=True)
+class FileObservation:
+    """A read-only file identity/content guard attached to a mutation plan."""
+
+    relative_path: str
+    canonical_path: str
+    comparison_key: str
+    existed: bool
+    before_hash: str
+
+    @classmethod
+    def capture(cls, repo: Path, relative_path: str) -> "FileObservation":
+        relative_path, canonical_path, comparison_key = _safe_path(repo, relative_path)
+        path = repo / relative_path
+        existed = path.exists()
+        before = path.read_bytes() if existed else b""
+        return cls(
+            relative_path,
+            canonical_path,
+            comparison_key,
+            existed,
+            _digest(before),
+        )
+
+    @classmethod
+    def from_bytes(
+        cls,
+        repo: Path,
+        relative_path: str,
+        before_bytes: bytes,
+        *,
+        existed: bool,
+    ) -> "FileObservation":
+        relative_path, canonical_path, comparison_key = _safe_path(repo, relative_path)
+        return cls(
+            relative_path,
+            canonical_path,
+            comparison_key,
+            existed,
+            _digest(before_bytes),
+        )
+
+
+@dataclass(frozen=True)
 class MutationPlan:
     repo: Path
     mutations: tuple[PlannedMutation, ...]
+    observations: tuple[FileObservation, ...]
     metadata: Mapping[str, Any]
     plan_id: str
 
@@ -123,7 +167,11 @@ class MutationPlan:
 
     @classmethod
     def create(
-        cls, repo: Path, mutations: tuple[FileMutation, ...], metadata: Mapping[str, Any]
+        cls,
+        repo: Path,
+        mutations: tuple[FileMutation, ...],
+        metadata: Mapping[str, Any],
+        observations: tuple[FileObservation, ...] = (),
     ) -> "MutationPlan":
         normalized = []
         for item in mutations:
@@ -146,6 +194,30 @@ class MutationPlan:
         )
         if len({item.comparison_key for item in planned}) != len(planned):
             raise ValueError("duplicate mutation paths")
+        normalized_observations_list: list[FileObservation] = []
+        for item in observations:
+            relative_path, canonical_path, comparison_key = _safe_path(
+                repo, item.relative_path
+            )
+            if (
+                canonical_path != item.canonical_path
+                or comparison_key != item.comparison_key
+            ):
+                raise ValueError("observation path changed before plan creation")
+            normalized_observations_list.append(
+                FileObservation(
+                    relative_path,
+                    canonical_path,
+                    comparison_key,
+                    item.existed,
+                    item.before_hash,
+                )
+            )
+        normalized_observations = tuple(normalized_observations_list)
+        if len({item.comparison_key for item in normalized_observations}) != len(
+            normalized_observations
+        ):
+            raise ValueError("duplicate observation paths")
         frozen_metadata = _freeze(metadata)
         canonical = {
             "metadata": _json_value(frozen_metadata),
@@ -158,11 +230,23 @@ class MutationPlan:
                 }
                 for item in sorted(planned, key=lambda item: item.relative_path)
             ],
+            "observations": [
+                {
+                    "path": item.relative_path,
+                    "existed": item.existed,
+                    "before": item.before_hash,
+                }
+                for item in sorted(
+                    normalized_observations, key=lambda item: item.relative_path
+                )
+            ],
         }
         plan_id = _digest(
             json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         )
-        return cls(repo.resolve(), planned, frozen_metadata, plan_id)
+        return cls(
+            repo.resolve(), planned, normalized_observations, frozen_metadata, plan_id
+        )
 
 
 def apply_plan(plan: MutationPlan) -> None:
@@ -181,6 +265,26 @@ def apply_plan(plan: MutationPlan) -> None:
             raise PlanChangedError(f"{mutation.relative_path} changed after planning")
         return plan.repo / mutation.relative_path
 
+    for observation in plan.observations:
+        try:
+            _, canonical_path, comparison_key = _safe_path(
+                plan.repo, observation.relative_path
+            )
+        except ValueError as error:
+            raise PlanChangedError(
+                f"{observation.relative_path} changed after planning"
+            ) from error
+        path = plan.repo / observation.relative_path
+        current = path.read_bytes() if path.exists() else b""
+        if (
+            canonical_path != observation.canonical_path
+            or comparison_key != observation.comparison_key
+            or path.exists() != observation.existed
+            or _digest(current) != observation.before_hash
+        ):
+            raise PlanChangedError(
+                f"{observation.relative_path} changed after planning"
+            )
     for mutation in plan.mutations:
         target = checked_target(mutation)
         current = target.read_bytes() if target.exists() else b""

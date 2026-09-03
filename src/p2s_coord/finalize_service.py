@@ -59,6 +59,7 @@ _HANDOFF_BASE_KEYS = {
 _HANDOFF_FINAL_KEYS = {
     "memoryDisposition", "evidence", "finalizedAt", "finalizeFingerprint",
 }
+_HANDOFF_OPTIONAL_KEYS = {"reopenHistory"}
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,9 @@ def _read_handoff(
         if not text.startswith("---\n"):
             raise ValueError("missing frontmatter")
         front, body = text[4:].split("\n---\n", 1)
-        metadata = _json(front.encode("utf-8"), "handoff")
+        metadata = _json(
+            front.encode("utf-8"), "handoff", reject_duplicates=True
+        )
     except ConfigError:
         raise
     except (OSError, OverflowError, UnicodeError, ValueError) as error:
@@ -116,7 +119,13 @@ def _read_handoff(
     if "verificationProfile" in metadata_keys:
         canonical.remove("profile")
         canonical.add("verificationProfile")
-    if metadata_keys != canonical and metadata_keys != canonical | _HANDOFF_FINAL_KEYS:
+    accepted = {
+        frozenset(canonical),
+        frozenset(canonical | _HANDOFF_OPTIONAL_KEYS),
+        frozenset(canonical | _HANDOFF_FINAL_KEYS),
+        frozenset(canonical | _HANDOFF_FINAL_KEYS | _HANDOFF_OPTIONAL_KEYS),
+    }
+    if frozenset(metadata_keys) not in accepted:
         raise ConfigError("handoff metadata fields are invalid")
     if metadata.get("schemaVersion") != 1:
         raise ConfigError("handoff schemaVersion must be 1")
@@ -142,6 +151,7 @@ def _read_handoff(
         raise ConfigError("handoff verification profile fields conflict")
     if not isinstance(first_profile if first_profile is not None else legacy_profile, str):
         raise ConfigError("handoff verification profile is invalid")
+    _validate_reopen_history(metadata.get("reopenHistory"), key)
     return metadata, body, path, before
 
 
@@ -303,17 +313,58 @@ def _ledger_text(path: Path) -> str:
     return text
 
 
-def _ledger_row(timestamp: str, key: str, verification: str, relative: str, fingerprint: str) -> str:
-    return f"| {timestamp} | finalized | Work-Key={key}; result={verification}; archive={relative}; evidence={fingerprint} |\n"
+def _ledger_row(
+    timestamp: str,
+    key: str,
+    verification: str,
+    relative: str,
+    fingerprint: str,
+    generation: int = 0,
+) -> str:
+    return (
+        f"| {timestamp} | finalized | Work-Key={key}; generation={generation}; "
+        f"result={verification}; archive={relative}; evidence={fingerprint} |\n"
+    )
 
 
-def _append_ledger(path: Path, row: str, key: str, fingerprint: str, validate: Callable[[], None]) -> None:
+def _ledger_generation(line: str) -> int:
+    marker = "generation="
+    if marker not in line:
+        return 0
+    value = line.split(marker, 1)[1].split(";", 1)[0]
+    if not value.isascii() or not value.isdigit() or len(value) > 3:
+        raise ConflictError("ledger generation is invalid")
+    generation = int(value)
+    if generation > 256:
+        raise ConflictError("ledger generation is invalid")
+    return generation
+
+
+def _append_ledger(
+    path: Path,
+    row: str,
+    key: str,
+    fingerprint: str,
+    validate: Callable[[], None],
+    generation: int = 0,
+) -> None:
     text = _ledger_text(path)
     matches = [line for line in text.splitlines() if f"Work-Key={key};" in line]
     if matches:
-        if len(matches) == 1 and f"evidence={fingerprint}" in matches[0]:
+        if len(matches) != 1:
+            raise ConflictError("ledger already contains conflicting Work-Key")
+        old_generation = _ledger_generation(matches[0])
+        if old_generation == generation and f"evidence={fingerprint}" in matches[0]:
             return
-        raise ConflictError("ledger already contains conflicting Work-Key")
+        if generation != old_generation + 1:
+            raise ConflictError("ledger already contains conflicting Work-Key")
+        lines = text.splitlines()
+        lines[lines.index(matches[0])] = row.rstrip("\n")
+        try:
+            atomic_write_text(path, "\n".join(lines) + "\n", validate=validate)
+        except OSError as error:
+            raise ConfigError("unable to update ledger") from error
+        return
     try:
         atomic_write_text(path, text + row, validate=validate)
     except OSError as error:
@@ -327,7 +378,7 @@ def _read_archive(path: Path, key: str) -> tuple[dict[str, object], str]:
         if not text.startswith("---\n"):
             raise ValueError("missing frontmatter")
         front, body = text[4:].split("\n---\n", 1)
-        data = _json(front.encode("utf-8"), "archive")
+        data = _json(front.encode("utf-8"), "archive", reject_duplicates=True)
     except (ConfigError, OSError, OverflowError, UnicodeError, ValueError) as error:
         raise ConflictError("existing archive conflicts with finalization") from error
     if not isinstance(data, dict) or data.get("workKey") != key:
@@ -335,10 +386,14 @@ def _read_archive(path: Path, key: str) -> tuple[dict[str, object], str]:
     expected = _HANDOFF_BASE_KEYS | _HANDOFF_FINAL_KEYS
     if "verificationProfile" in data:
         expected = (expected - {"profile"}) | {"verificationProfile"}
-    if set(data) != expected or data.get("lifecycle") != "archived":
+    if set(data) not in (expected, expected | _HANDOFF_OPTIONAL_KEYS) or data.get("lifecycle") != "archived":
         raise ConflictError("existing archive conflicts with finalization")
     if _canonical_timestamp(data.get("finalizedAt")) is None:
         raise ConflictError("existing archive conflicts with finalization")
+    try:
+        _validate_reopen_history(data.get("reopenHistory"), key)
+    except ConfigError as error:
+        raise ConflictError("existing archive reopen history is invalid") from error
     return data, body
 
 
@@ -357,6 +412,47 @@ def _canonical_timestamp(value: object) -> str | None:
     return value if value == canonical else None
 
 
+def _validate_reopen_history(value: object, key: str) -> None:
+    if value is None:
+        return
+    if not isinstance(value, list) or not value or len(value) > 256:
+        raise ConfigError("reopen history must contain 1-256 events")
+    for index, event in enumerate(value):
+        if not isinstance(event, dict) or set(event) != {
+            "reason",
+            "reopenedAt",
+            "archive",
+        }:
+            raise ConfigError("reopen history event fields are invalid")
+        reason = event.get("reason")
+        if (
+            not isinstance(reason, str)
+            or not reason.strip()
+            or len(reason.encode("utf-8")) > 4096
+            or any(ord(character) < 32 for character in reason)
+        ):
+            raise ConfigError("reopen history reason is invalid")
+        if _canonical_timestamp(event.get("reopenedAt")) is None:
+            raise ConfigError("reopen history timestamp is invalid")
+        archive = event.get("archive")
+        if not isinstance(archive, str) or chr(92) in archive:
+            raise ConfigError("reopen history archive path is invalid")
+        windows = PureWindowsPath(archive)
+        parts = PurePosixPath(archive).parts
+        expected_name = f"{key}.md" if index == 0 else f"{key}.r{index}.md"
+        if (
+            PurePosixPath(archive).is_absolute()
+            or windows.drive
+            or windows.root
+            or ".." in parts
+            or len(parts) != 4
+            or parts[:2] != (".agent-coordination", "archive")
+            or not _ARCHIVE_MONTH.fullmatch(parts[2])
+            or parts[3] != expected_name
+        ):
+            raise ConfigError("reopen history archive path is invalid")
+
+
 def _safe_ledger_archive(root: Path, key: str, line: str) -> Path:
     marker = "archive="
     if marker not in line:
@@ -364,6 +460,8 @@ def _safe_ledger_archive(root: Path, key: str, line: str) -> Path:
     relative = line.split(marker, 1)[1].split(";", 1)[0]
     windows = PureWindowsPath(relative)
     parts = PurePosixPath(relative).parts
+    generation = _ledger_generation(line)
+    expected_name = f"{key}.md" if generation == 0 else f"{key}.r{generation}.md"
     if (
         not relative
         or chr(92) in relative
@@ -374,14 +472,16 @@ def _safe_ledger_archive(root: Path, key: str, line: str) -> Path:
         or len(parts) != 4
         or parts[:2] != (".agent-coordination", "archive")
         or not _ARCHIVE_MONTH.fullmatch(parts[2])
-        or parts[3] != f"{key}.md"
+        or parts[3] != expected_name
         or normalize_repo_path(root, relative, False) != relative
     ):
         raise ConflictError("ledger archive path is unsafe")
     return root.joinpath(*parts)
 
 
-def _existing_archives(root: Path, key: str) -> list[Path]:
+def _existing_archives(
+    root: Path, key: str, generation: int = 0
+) -> list[Path]:
     archive_root = root / ".agent-coordination" / "archive"
     if not archive_root.exists():
         return []
@@ -397,7 +497,8 @@ def _existing_archives(root: Path, key: str) -> list[Path]:
         if not _ARCHIVE_MONTH.fullmatch(child.name):
             continue
         _directory_identity(child)
-        candidate = child / f"{key}.md"
+        name = f"{key}.md" if generation == 0 else f"{key}.r{generation}.md"
+        candidate = child / name
         if candidate.exists():
             matches.append(candidate)
     if len(matches) > 1:
@@ -487,6 +588,7 @@ def _retry_terminal(
     verification: str,
     memory_disposition: str,
     evidence_data: dict[str, object],
+    generation: int | None = None,
 ) -> tuple[dict[str, object], str] | None:
     ledger = root / ".agent-coordination" / "ledger.md"
     text = _ledger_text(ledger)
@@ -495,6 +597,8 @@ def _retry_terminal(
         return None
     if len(matches) != 1:
         raise ConflictError("ledger already contains conflicting Work-Key")
+    if generation is not None and _ledger_generation(matches[0]) != generation:
+        return None
     archive = _safe_ledger_archive(root, key, matches[0])
     metadata, body = _read_archive(archive, key)
     fingerprint = _validate_archive_request(
@@ -503,6 +607,11 @@ def _retry_terminal(
     if f"evidence={fingerprint}" not in matches[0]:
         raise ConflictError("existing archive conflicts with finalization")
     return metadata, body
+
+
+def _reopen_generation(metadata: dict[str, object]) -> int:
+    history = metadata.get("reopenHistory")
+    return len(history) if isinstance(history, list) else 0
 
 
 def _archive_matches_handoff(
@@ -687,9 +796,15 @@ def finalize(
             memory_disposition,
             config,
         )
+        generation = _reopen_generation(metadata)
         if verification in TERMINAL_ITEM_RESULTS:
             recovered = _retry_terminal(
-                root, key, verification, memory_disposition, evidence_data
+                root,
+                key,
+                verification,
+                memory_disposition,
+                evidence_data,
+                generation,
             )
             if recovered is not None:
                 recovered_metadata, recovered_body = recovered
@@ -710,7 +825,7 @@ def finalize(
                 )
                 _remove_handoff(handoff_path, handoff_stat, validate_lock)
                 return
-            orphan_archives = _existing_archives(root, key)
+            orphan_archives = _existing_archives(root, key, generation)
             if orphan_archives:
                 orphan = orphan_archives[0]
                 orphan_metadata, orphan_body = _read_archive(orphan, key)
@@ -737,10 +852,20 @@ def finalize(
                 )
                 relative = orphan.relative_to(root).as_posix()
                 row = _ledger_row(
-                    archived_at, key, verification, relative, fingerprint
+                    archived_at,
+                    key,
+                    verification,
+                    relative,
+                    fingerprint,
+                    generation,
                 )
                 _append_ledger(
-                    ledger, row, key, fingerprint, validate_outputs
+                    ledger,
+                    row,
+                    key,
+                    fingerprint,
+                    validate_outputs,
+                    generation,
                 )
                 _update_active(
                     root,
@@ -810,22 +935,27 @@ def finalize(
         month = timestamp[:7]
         ledger, archive_month, directories, identities = _output_paths(root, month)
         validate_outputs = lambda: _validate_directories(directories, identities)
-        existing_archives = _existing_archives(root, key)
+        existing_archives = _existing_archives(root, key, generation)
+        archive_name = f"{key}.md" if generation == 0 else f"{key}.r{generation}.md"
         archive = (
             existing_archives[0]
             if existing_archives
-            else archive_month / f"{key}.md"
+            else archive_month / archive_name
         )
         archive_text = _render(recorded, body)
         ledger_text = _ledger_text(ledger)
         ledger_matches = [
             line for line in ledger_text.splitlines() if f"Work-Key={key};" in line
         ]
-        if ledger_matches and (
-            len(ledger_matches) != 1
-            or f"evidence={fingerprint}" not in ledger_matches[0]
-        ):
-            raise ConflictError("ledger already contains conflicting Work-Key")
+        if ledger_matches:
+            if len(ledger_matches) != 1:
+                raise ConflictError("ledger already contains conflicting Work-Key")
+            old_generation = _ledger_generation(ledger_matches[0])
+            if old_generation == generation:
+                if f"evidence={fingerprint}" not in ledger_matches[0]:
+                    raise ConflictError("ledger already contains conflicting Work-Key")
+            elif generation != old_generation + 1:
+                raise ConflictError("ledger already contains conflicting Work-Key")
         if archive.exists():
             existing, existing_body = _read_archive(archive, key)
             archived_at = existing.get("finalizedAt")
@@ -842,7 +972,16 @@ def finalize(
             except OSError as error:
                 raise ConfigError("unable to publish archive") from error
         relative = archive.relative_to(root).as_posix()
-        row = _ledger_row(timestamp, key, verification, relative, fingerprint)
-        _append_ledger(ledger, row, key, fingerprint, validate_outputs)
+        row = _ledger_row(
+            timestamp, key, verification, relative, fingerprint, generation
+        )
+        _append_ledger(
+            ledger,
+            row,
+            key,
+            fingerprint,
+            validate_outputs,
+            generation,
+        )
         _update_active(root, key, None, verification, items, timestamp)
         _remove_handoff(handoff_path, handoff_stat, validate_lock)

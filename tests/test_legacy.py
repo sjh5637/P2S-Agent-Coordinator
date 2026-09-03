@@ -1,0 +1,492 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from conftest import git
+import p2s_coord.finalize_service as finalize_module
+from p2s_coord.config import default_config
+from p2s_coord.errors import ConfigError, ConflictError, PlanChangedError
+from p2s_coord.finalize_service import consume, finalize
+from p2s_coord.handoff_service import create_handoff
+from p2s_coord.legacy import (
+    build_detach_plan,
+    build_migration_plan,
+    classify_legacy_entries,
+    detect_duplicate_keys,
+    ensure_new_key_allowed,
+    legacy_keys,
+    reopen,
+)
+from p2s_coord.markers import END_MARKER, START_MARKER, remove_marker
+from p2s_coord.planning import apply_plan
+from p2s_coord.state_store import ActiveIndexStore
+
+
+def _legacy(repo: Path, text: str) -> tuple[Path, bytes]:
+    path = repo / "AGENT_WORK_LOG.md"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    return path, path.read_bytes()
+
+
+def _archive(
+    repo: Path,
+    key: str = "work",
+    month: str = "2026-09",
+    head: str = "a" * 40,
+) -> Path:
+    metadata = {
+        "schemaVersion": 1,
+        "workKey": key,
+        "recordedAt": "2026-09-01T00:00:00Z",
+        "lifecycle": "archived",
+        "verificationResult": "complete",
+        "items": [
+            {
+                "id": "ITEM-1",
+                "summary": "kept item",
+                "required": True,
+                "verification": "complete",
+            }
+        ],
+        "tests": [],
+        "risks": [],
+        "documentImpact": [],
+        "memoryCandidate": False,
+        "memoryReasons": [],
+        "profile": "targeted-change",
+        "updates": [],
+        "claimScope": [],
+        "claimOwner": None,
+        "baseHead": head,
+        "handoffHead": head,
+        "snapshot": {"head": head, "files": {}},
+        "memoryDisposition": "not-required",
+        "evidence": {"items": {"ITEM-1": "complete"}, "tests": []},
+        "finalizedAt": "2026-09-01T00:00:00Z",
+        "finalizeFingerprint": "b" * 64,
+    }
+    path = repo / ".agent-coordination" / "archive" / month / f"{key}.md"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "---\n"
+        + json.dumps(metadata, ensure_ascii=False, sort_keys=True)
+        + "\n---\n# Original handoff\n\nOriginal detail.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    return path
+
+
+def _frontmatter(path: Path) -> tuple[dict[str, object], str]:
+    text = path.read_text(encoding="utf-8")
+    front, body = text[4:].split("\n---\n", 1)
+    return json.loads(front), body
+
+
+def test_migration_is_read_only_and_only_terminal_entries_become_archive_candidates(
+    tmp_path: Path,
+) -> None:
+    log, log_before = _legacy(
+        tmp_path,
+        "- Work-Key: `done`\n- 상태: verified-complete\n"
+        "- Work-Key: `pending`\n- 상태: reported\n"
+        "- Work-Key: `unknown`\n- 설명만 있음\n",
+    )
+    ledger = tmp_path / "AGENT_WORK_LEDGER.md"
+    ledger.write_text("- Work-Key: `done`\n", encoding="utf-8")
+    ledger_before = ledger.read_bytes()
+
+    plan = build_migration_plan(tmp_path)
+
+    assert plan.plan_id
+    assert [mutation.relative_path for mutation in plan.mutations] == [
+        ".agent-coordination/archive/legacy/done.md"
+    ]
+    assert dict(plan.metadata["classifications"]) == {
+        "done": "terminal",
+        "pending": "active",
+        "unknown": "ambiguous",
+    }
+    assert plan.metadata["requiresUserReview"] == ("pending", "unknown")
+    assert plan.metadata["sourcePreserved"] is True
+    assert log.read_bytes() == log_before
+    assert ledger.read_bytes() == ledger_before
+
+    apply_plan(plan)
+    assert log.read_bytes() == log_before
+    assert ledger.read_bytes() == ledger_before
+    migrated = tmp_path / plan.mutations[0].relative_path
+    assert "verified-complete" in migrated.read_text(encoding="utf-8")
+
+
+def test_duplicate_key_in_legacy_and_p2s_is_reported_without_mutation(
+    tmp_path: Path,
+) -> None:
+    log, before = _legacy(tmp_path, "- Work-Key: `same-key`\n")
+    handoff = tmp_path / ".agent-coordination" / "handoffs" / "same-key.md"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text("placeholder", encoding="utf-8")
+
+    assert detect_duplicate_keys(tmp_path) == ("same-key",)
+    assert log.read_bytes() == before
+
+
+def test_legacy_key_conflicts_with_canonical_p2s_archive(tmp_path: Path) -> None:
+    _legacy(tmp_path, "- Work-Key: `same-key`\n")
+    _archive(tmp_path, key="same-key")
+
+    assert detect_duplicate_keys(tmp_path) == ("same-key",)
+
+
+def test_migration_apply_rejects_changed_legacy_source_without_writing_archive(
+    tmp_path: Path,
+) -> None:
+    log, _ = _legacy(tmp_path, "- Work-Key: `done`\n- 상태: verified-complete\n")
+    ledger = tmp_path / "AGENT_WORK_LEDGER.md"
+    ledger.write_text("- Work-Key: `done`\n", encoding="utf-8")
+    plan = build_migration_plan(tmp_path)
+    log.write_text(
+        "- Work-Key: `done`\n- 상태: verified-complete\n- changed after review\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(PlanChangedError, match="changed after planning"):
+        apply_plan(plan)
+
+    assert not (
+        tmp_path / ".agent-coordination" / "archive" / "legacy" / "done.md"
+    ).exists()
+
+
+def test_migration_apply_rejects_source_created_after_empty_plan(tmp_path: Path) -> None:
+    plan = build_migration_plan(tmp_path)
+    (tmp_path / "AGENT_WORK_LOG.md").write_text(
+        "- Work-Key: `late`\n- 상태: reported\n", encoding="utf-8"
+    )
+
+    with pytest.raises(PlanChangedError, match="changed after planning"):
+        apply_plan(plan)
+
+
+@pytest.mark.parametrize(
+    "state,key,blocked",
+    [
+        ("legacy-active", "new-key", True),
+        ("transition", "old-key", True),
+        ("transition", "new-key", False),
+        ("p2s-active", "new-key", False),
+    ],
+)
+def test_new_key_write_guard(
+    tmp_path: Path, state: str, key: str, blocked: bool
+) -> None:
+    _legacy(tmp_path, "- Work-Key: `old-key`\n")
+    if blocked:
+        with pytest.raises(ConflictError):
+            ensure_new_key_allowed(tmp_path, key, state)
+    else:
+        ensure_new_key_allowed(tmp_path, key, state)
+
+
+def test_new_key_write_guard_rejects_invalid_state_and_work_key(tmp_path: Path) -> None:
+    with pytest.raises(ConfigError):
+        ensure_new_key_allowed(tmp_path, "../escape", "transition")
+    with pytest.raises(ConfigError):
+        ensure_new_key_allowed(tmp_path, "safe-key", "invented")
+
+
+def test_legacy_parser_rejects_unsafe_key_and_bounded_input(tmp_path: Path) -> None:
+    _legacy(tmp_path, "- Work-Key: `../escape`\n")
+    with pytest.raises(ConfigError, match="Work-Key"):
+        legacy_keys(tmp_path)
+
+    (tmp_path / "AGENT_WORK_LOG.md").write_bytes(b"x" * (1024 * 1024 + 1))
+    with pytest.raises(ConfigError, match="large|bounded"):
+        classify_legacy_entries(tmp_path)
+
+
+def test_legacy_parser_groups_repeated_key_blocks_without_regex_backtracking(
+    tmp_path: Path,
+) -> None:
+    _legacy(
+        tmp_path,
+        "- Work-Key: `repeat`\n- 상태: reported\n"
+        + ("- note: " + "x" * 1000 + "\n") * 200
+        + "- Work-Key: `repeat`\n- 상태: verified-complete\n",
+    )
+    assert classify_legacy_entries(tmp_path) == {"repeat": "terminal"}
+
+
+def test_latest_active_legacy_entry_is_not_overridden_by_older_completion(
+    tmp_path: Path,
+) -> None:
+    _legacy(
+        tmp_path,
+        "- Work-Key: `repeat`\n- 상태: verified-complete\n"
+        "- Work-Key: `repeat`\n- 상태: reported\n",
+    )
+    assert classify_legacy_entries(tmp_path) == {"repeat": "active"}
+
+
+def test_detach_plan_removes_only_managed_markers_and_preserves_records(
+    tmp_path: Path,
+) -> None:
+    agents = tmp_path / "AGENTS.md"
+    agents.write_text(
+        "before\n\n"
+        f"{START_MARKER}\nmanaged\n{END_MARKER}\n\n"
+        "after\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    claude = tmp_path / "CLAUDE.md"
+    claude.write_text("untouched\n", encoding="utf-8")
+    log, log_before = _legacy(tmp_path, "- Work-Key: `history`\n")
+    records = tmp_path / ".agent-coordination" / "handoffs" / "kept.md"
+    records.parent.mkdir(parents=True)
+    records.write_text("kept", encoding="utf-8")
+
+    plan = build_detach_plan(tmp_path)
+    assert [item.relative_path for item in plan.mutations] == ["AGENTS.md"]
+    assert agents.read_text(encoding="utf-8") == (
+        "before\n\n" f"{START_MARKER}\nmanaged\n{END_MARKER}\n\n" "after\n"
+    )
+
+    apply_plan(plan)
+    assert agents.read_text(encoding="utf-8") == "before\nafter\n"
+    assert claude.read_text(encoding="utf-8") == "untouched\n"
+    assert records.read_text(encoding="utf-8") == "kept"
+    assert log.read_bytes() == log_before
+
+
+def test_remove_marker_rejects_malformed_or_inline_markers() -> None:
+    with pytest.raises(ValueError, match="malformed|duplicate"):
+        remove_marker(f"prefix {START_MARKER}\nbody\n{END_MARKER}\n")
+    with pytest.raises(ValueError, match="malformed|duplicate"):
+        remove_marker(f"{START_MARKER}\none\n{END_MARKER}\n{START_MARKER}\ntwo\n{END_MARKER}\n")
+
+
+def test_reopen_preserves_archive_and_history_and_is_idempotent(
+    git_repo: Path,
+) -> None:
+    head = git(git_repo, "rev-parse", "HEAD")
+    archive = _archive(git_repo, head=head)
+    archive_before = archive.read_bytes()
+
+    handoff = reopen(git_repo, "work", "regression observed")
+    again = reopen(git_repo, "work", "regression observed")
+
+    assert again == handoff
+    assert archive.read_bytes() == archive_before
+    metadata, body = _frontmatter(handoff)
+    assert metadata["lifecycle"] == "active"
+    assert metadata["verificationResult"] == "partial"
+    assert metadata["reopenHistory"][-1]["reason"] == "regression observed"
+    assert body == "# Original handoff\n\nOriginal detail.\n"
+    assert consume(git_repo, "work").metadata["reopenHistory"] == metadata["reopenHistory"]
+    active = ActiveIndexStore(git_repo, case_insensitive=False).load()
+    assert [(item["workKey"], item["lifecycleState"]) for item in active] == [
+        ("work", "active")
+    ]
+
+
+def test_reopened_work_can_finalize_again_without_mutating_old_archive(
+    git_repo: Path,
+) -> None:
+    coordination = git_repo / ".agent-coordination"
+    coordination.mkdir()
+    (coordination / "config.json").write_text(
+        json.dumps(default_config()), encoding="utf-8"
+    )
+    report = git_repo / "report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "finish twice",
+                "items": [
+                    {
+                        "id": "ITEM-1",
+                        "summary": "verify",
+                        "required": True,
+                        "verification": "unverified",
+                    }
+                ],
+                "tests": [],
+                "risks": [],
+                "documentImpact": [],
+                "memoryCandidate": False,
+                "memoryReasons": [],
+                "verificationProfile": "targeted-change",
+            }
+        ),
+        encoding="utf-8",
+    )
+    create_handoff(git_repo, "work", report)
+    evidence = coordination / "runtime" / "evidence.json"
+    evidence.parent.mkdir(exist_ok=True)
+    evidence.write_text(
+        json.dumps({"items": {"ITEM-1": "complete"}, "tests": []}),
+        encoding="utf-8",
+    )
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    old_archive = next((coordination / "archive").rglob("work.md"))
+    old_bytes = old_archive.read_bytes()
+
+    reopen(git_repo, "work", "regression observed")
+    assert consume(git_repo, "work").snapshot_matches is True
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+
+    assert old_archive.read_bytes() == old_bytes
+    newer = list((coordination / "archive").rglob("work.r1.md"))
+    assert len(newer) == 1
+    metadata, _ = _frontmatter(newer[0])
+    assert metadata["reopenHistory"][-1]["reason"] == "regression observed"
+    ledger = (coordination / "ledger.md").read_text(encoding="utf-8")
+    assert ledger.count("Work-Key=work;") == 1
+    assert "archive=" + newer[0].relative_to(git_repo).as_posix() in ledger
+
+    first_reopen_bytes = newer[0].read_bytes()
+    reopen(git_repo, "work", "second regression")
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    second = list((coordination / "archive").rglob("work.r2.md"))
+    assert len(second) == 1
+    assert newer[0].read_bytes() == first_reopen_bytes
+    second_metadata, _ = _frontmatter(second[0])
+    assert [event["reason"] for event in second_metadata["reopenHistory"]] == [
+        "regression observed",
+        "second regression",
+    ]
+    assert (coordination / "ledger.md").read_text(encoding="utf-8").count(
+        "Work-Key=work;"
+    ) == 1
+
+
+def test_reopen_refinalize_recovers_archive_before_ledger_window(
+    git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    coordination = git_repo / ".agent-coordination"
+    coordination.mkdir()
+    (coordination / "config.json").write_text(
+        json.dumps(default_config()), encoding="utf-8"
+    )
+    report = git_repo / "report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "recover generation",
+                "items": [{"id": "I", "summary": "i", "required": True, "verification": "unverified"}],
+                "tests": [], "risks": [], "documentImpact": [],
+                "memoryCandidate": False, "memoryReasons": [],
+                "verificationProfile": "targeted-change",
+            }
+        ), encoding="utf-8"
+    )
+    create_handoff(git_repo, "work", report)
+    evidence = coordination / "runtime" / "evidence.json"
+    evidence.parent.mkdir(exist_ok=True)
+    evidence.write_text(json.dumps({"items": {"I": "complete"}, "tests": []}), encoding="utf-8")
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    reopen(git_repo, "work", "regression")
+    original_write = finalize_module.atomic_write_text
+    failed = False
+
+    def fail_ledger_once(path: Path, *args: object, **kwargs: object) -> None:
+        nonlocal failed
+        if Path(path).name == "ledger.md" and not failed:
+            failed = True
+            raise OSError("injected ledger failure")
+        original_write(path, *args, **kwargs)
+
+    monkeypatch.setattr(finalize_module, "atomic_write_text", fail_ledger_once)
+    with pytest.raises(ConfigError, match="ledger"):
+        finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    assert list((coordination / "archive").rglob("work.r1.md"))
+
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    ledger = (coordination / "ledger.md").read_text(encoding="utf-8")
+    assert ledger.count("Work-Key=work;") == 1
+    assert "work.r1.md" in ledger
+
+
+def test_reopen_rejects_ambiguous_archive_and_existing_unrelated_handoff(
+    tmp_path: Path,
+) -> None:
+    _archive(tmp_path, month="2026-08")
+    _archive(tmp_path, month="2026-09")
+    with pytest.raises(ConflictError, match="one|multiple|ambiguous"):
+        reopen(tmp_path, "work", "reason")
+
+    other = tmp_path / "other"
+    _archive(other)
+    target = other / ".agent-coordination" / "handoffs" / "work.md"
+    target.parent.mkdir(parents=True)
+    target.write_text("unrelated", encoding="utf-8")
+    with pytest.raises(ConflictError, match="handoff|concurrent"):
+        reopen(other, "work", "reason")
+
+
+def test_reopen_rejects_malformed_archive_and_unsafe_work_key(tmp_path: Path) -> None:
+    archive = _archive(tmp_path)
+    archive.write_text("---\n{not-json}\n---\nbody", encoding="utf-8")
+    with pytest.raises((ConfigError, ConflictError), match="archive|JSON|frontmatter"):
+        reopen(tmp_path, "work", "reason")
+    with pytest.raises(ConfigError, match="Work-Key"):
+        reopen(tmp_path, "../escape", "reason")
+
+
+def test_reopen_rejects_invalid_or_excessive_history(tmp_path: Path) -> None:
+    archive = _archive(tmp_path)
+    metadata, body = _frontmatter(archive)
+    metadata["reopenHistory"] = [
+        {"reason": "old", "reopenedAt": "not-a-time", "archive": "../escape.md"}
+    ]
+    archive.write_text(
+        "---\n" + json.dumps(metadata) + "\n---\n" + body,
+        encoding="utf-8",
+    )
+    with pytest.raises((ConfigError, ConflictError), match="history|archive"):
+        reopen(tmp_path, "work", "reason")
+
+
+def test_reopen_rejects_duplicate_json_keys_in_existing_handoff(tmp_path: Path) -> None:
+    _archive(tmp_path)
+    handoff = reopen(tmp_path, "work", "reason")
+    text = handoff.read_text(encoding="utf-8")
+    handoff.write_text(
+        text.replace('"workKey": "work",', '"workKey": "work",\n  "workKey": "work",', 1),
+        encoding="utf-8",
+    )
+    with pytest.raises((ConfigError, ConflictError), match="handoff|JSON|metadata"):
+        reopen(tmp_path, "work", "reason")
+
+
+def test_linked_legacy_source_and_detach_document_are_rejected(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("- Work-Key: `outside`\n", encoding="utf-8")
+    linked = tmp_path / "AGENT_WORK_LOG.md"
+    try:
+        linked.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlink creation is unavailable")
+    with pytest.raises(ConfigError, match="linked|safe"):
+        legacy_keys(tmp_path)
+
+    linked.unlink()
+    linked.symlink_to(outside)
+    linked.rename(tmp_path / "AGENTS.md")
+    with pytest.raises(ConfigError, match="linked|safe"):
+        build_detach_plan(tmp_path)
+
+
+def test_broken_legacy_symlink_is_not_treated_as_missing(tmp_path: Path) -> None:
+    linked = tmp_path / "AGENT_WORK_LOG.md"
+    try:
+        linked.symlink_to(tmp_path / "missing-target.md")
+    except OSError:
+        pytest.skip("symlink creation is unavailable")
+    with pytest.raises(ConfigError, match="linked|safe"):
+        legacy_keys(tmp_path)

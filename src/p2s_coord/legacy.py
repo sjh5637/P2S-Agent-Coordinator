@@ -59,7 +59,20 @@ _GENERATION_ARCHIVE = re.compile(r"(.+)\.r([1-9][0-9]{0,2})")
 _TOP_LEVEL_STATUS = re.compile(
     r"^-[ \t]+상태:[ \t]*`?([a-z]+(?:-[a-z]+)*)`?(?:[ \t].*)?$"
 )
-_RECORDED_COMMIT = re.compile(r"(?<![0-9a-f])([0-9a-f]{7,40})(?![0-9a-f])")
+_RECORDED_COMMIT = re.compile(
+    r"(?<![0-9A-Za-z])([0-9a-f]{7,64})(?![0-9A-Za-z])", re.IGNORECASE
+)
+_EXPLICIT_GIT_CONTEXT = re.compile(
+    r"(?:현재[ \t]+HEAD|\bHEAD\b|\bcommits?\b|커밋|\bBASE\b|Git[ \t]*상태)",
+    re.IGNORECASE,
+)
+_LABELED_COMMIT = re.compile(
+    r"(?:현재[ \t]+HEAD|\bHEAD\b|\bcommits?\b|커밋|\bBASE\b)"
+    r"[ \t]*(?::|=|#)?[ \t]*`?"
+    r"([0-9a-f]{7,64})`?(?![0-9A-Za-z])",
+    re.IGNORECASE,
+)
+_QUOTED_COMMIT = re.compile(r"`([0-9a-f]{7,64})`")
 _P2S_LEDGER_KEY = re.compile(
     r"^\|[^|]*\|[ \t]*finalized[ \t]*\|[ \t]*Work-Key=([^;]+);"
 )
@@ -462,8 +475,20 @@ def _recorded_commits(
         seen: set[str] = set()
         commits: list[dict[str, object]] = []
         for entry in entries:
-            for match in _RECORDED_COMMIT.finditer(entry):
-                commit = match.group(1)
+            candidates: list[str] = []
+            for line in entry.splitlines():
+                if _EXPLICIT_GIT_CONTEXT.search(line) is None:
+                    continue
+                candidates.extend(match.group(1) for match in _LABELED_COMMIT.finditer(line))
+                candidates.extend(match.group(1) for match in _QUOTED_COMMIT.finditer(line))
+                candidates.extend(
+                    match.group(1)
+                    for match in _RECORDED_COMMIT.finditer(line)
+                    if any(character.isdigit() for character in match.group(1))
+                    and any(character.lower() in "abcdef" for character in match.group(1))
+                )
+            for commit in candidates:
+                commit = commit.lower()
                 if commit in seen:
                     continue
                 seen.add(commit)

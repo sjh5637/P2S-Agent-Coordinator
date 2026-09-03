@@ -287,6 +287,48 @@ def test_migration_downgrades_terminal_entry_with_unreachable_recorded_commit(
     assert plan.mutations == ()
 
 
+def test_recorded_commit_extraction_requires_explicit_context_and_hash_shape(
+    git_repo: Path,
+) -> None:
+    head = git(git_repo, "rev-parse", "HEAD")
+    _legacy(
+        git_repo,
+        "- Work-Key: `work`\n"
+        "- 상태: `verified-complete`\n"
+        f"- Git 상태: 20260831 / feedback / HEAD `{head}`\n"
+        "- 메모리 정본: `feedback_idea_mcp_keep.md` (`6a83541e14b5`)\n",
+    )
+
+    plan = build_migration_plan(git_repo)
+
+    assert plan.metadata["recordedCommits"]["work"] == (
+        {"commit": head, "reachable": True},
+    )
+
+
+def test_recorded_commit_extraction_supports_multiple_hashes_on_labeled_line(
+    git_repo: Path,
+) -> None:
+    first = git(git_repo, "rev-parse", "HEAD")
+    (git_repo / "README.md").write_text("next\n", encoding="utf-8")
+    git(git_repo, "add", "README.md")
+    git(git_repo, "commit", "--quiet", "-m", "next")
+    second = git(git_repo, "rev-parse", "HEAD")
+    _legacy(
+        git_repo,
+        "- Work-Key: `work`\n"
+        "- 상태: `verified-complete`\n"
+        f"- commits: {first} {second}\n",
+    )
+
+    plan = build_migration_plan(git_repo)
+
+    assert plan.metadata["recordedCommits"]["work"] == (
+        {"commit": first, "reachable": True},
+        {"commit": second, "reachable": True},
+    )
+
+
 def test_legacy_ledger_only_key_participates_in_duplicate_and_transition_guards(
     git_repo: Path,
 ) -> None:
@@ -684,6 +726,150 @@ def test_reopened_work_can_finalize_again_without_mutating_old_archive(
     assert (coordination / "ledger.md").read_text(encoding="utf-8").count(
         "Work-Key=work;"
     ) == 1
+
+
+def test_reopen_can_be_refreshed_with_fresh_report_snapshot_then_refinalized(
+    git_repo: Path,
+) -> None:
+    coordination = git_repo / ".agent-coordination"
+    coordination.mkdir()
+    (coordination / "config.json").write_text(
+        json.dumps(default_config()), encoding="utf-8"
+    )
+    report = git_repo / "report.json"
+    payload = {
+        "lifecycleState": "handoff-pending",
+        "summary": "first cycle",
+        "items": [
+            {
+                "id": "ITEM-1",
+                "summary": "verify",
+                "required": True,
+                "verification": "unverified",
+            }
+        ],
+        "tests": [],
+        "risks": [],
+        "documentImpact": [],
+        "memoryCandidate": False,
+        "memoryReasons": [],
+        "verificationProfile": "targeted-change",
+    }
+    report.write_text(json.dumps(payload), encoding="utf-8")
+    create_handoff(git_repo, "work", report)
+    evidence = coordination / "runtime" / "evidence.json"
+    evidence.parent.mkdir(exist_ok=True)
+    evidence.write_text(
+        json.dumps({"items": {"ITEM-1": "complete"}, "tests": []}),
+        encoding="utf-8",
+    )
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    old_archive = next((coordination / "archive").rglob("work.md"))
+    old_bytes = old_archive.read_bytes()
+    reopen(git_repo, "work", "regression")
+    reopened, _ = _frontmatter(coordination / "handoffs" / "work.md")
+
+    (git_repo / "README.md").write_text("changed after reopen\n", encoding="utf-8")
+    payload["summary"] = "fresh verification"
+    report.write_text(json.dumps(payload), encoding="utf-8")
+    refreshed = create_handoff(git_repo, "work", report)
+
+    metadata, _ = _frontmatter(refreshed)
+    assert metadata["lifecycle"] == "handoff-pending"
+    assert metadata["verificationResult"] == "unverified"
+    assert metadata["snapshot"] != reopened["snapshot"]
+    assert metadata["reopenHistory"] == reopened["reopenHistory"]
+    active = ActiveIndexStore(git_repo, case_insensitive=False).load()
+    assert active[0]["lifecycleState"] == "handoff-pending"
+
+    prior_refresh = refreshed.read_bytes()
+    retried = create_handoff(git_repo, "work", report)
+    assert retried == refreshed
+    assert retried.read_bytes() == prior_refresh
+
+    assert consume(git_repo, "work").snapshot_matches is True
+    finalize(git_repo, "work", "complete", "not-required", evidence, None)
+    assert old_archive.read_bytes() == old_bytes
+    assert len(list((coordination / "archive").rglob("work.r1.md"))) == 1
+
+
+def test_create_handoff_still_rejects_active_record_without_valid_reopen_history(
+    git_repo: Path,
+) -> None:
+    head = git(git_repo, "rev-parse", "HEAD")
+    archive = _archive(git_repo, head=head)
+    reopen(git_repo, "work", "regression")
+    handoff = git_repo / ".agent-coordination" / "handoffs" / "work.md"
+    metadata, body = _frontmatter(handoff)
+    metadata.pop("reopenHistory")
+    handoff.write_text(
+        "---\n" + json.dumps(metadata) + "\n---\n" + body,
+        encoding="utf-8",
+        newline="\n",
+    )
+    report = git_repo / "report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "must reject",
+                "items": [{"id": "I", "summary": "i", "required": True, "verification": "unverified"}],
+                "tests": [], "risks": [], "documentImpact": [],
+                "memoryCandidate": False, "memoryReasons": [],
+                "verificationProfile": "targeted-change",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConflictError, match="replaceable|reopen"):
+        create_handoff(git_repo, "work", report)
+    assert archive.exists()
+
+
+def test_reopen_refresh_failure_restores_exact_prior_handoff_bytes(
+    git_repo: Path,
+) -> None:
+    head = git(git_repo, "rev-parse", "HEAD")
+    _archive(git_repo, head=head)
+    handoff = reopen(git_repo, "work", "regression")
+    metadata, body = _frontmatter(handoff)
+    handoff.write_text(
+        "---\n" + json.dumps(metadata, separators=(",", ":")) + "\n---\n" + body,
+        encoding="utf-8",
+        newline="\n",
+    )
+    prior = handoff.read_bytes()
+    ActiveIndexStore(git_repo, case_insensitive=False).replace([])
+    report = git_repo / "report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "fresh report",
+                "items": [
+                    {
+                        "id": "I",
+                        "summary": "i",
+                        "required": True,
+                        "verification": "unverified",
+                    }
+                ],
+                "tests": [],
+                "risks": [],
+                "documentImpact": [],
+                "memoryCandidate": False,
+                "memoryReasons": [],
+                "verificationProfile": "targeted-change",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ConflictError, match="active index"):
+        create_handoff(git_repo, "work", report)
+
+    assert handoff.read_bytes() == prior
 
 
 def test_reopen_refinalize_recovers_archive_before_ledger_window(

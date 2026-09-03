@@ -17,7 +17,7 @@ from .atomic import (
     recoverable_lock as exclusive_lock,
 )
 from .context_service import _validated_work_key
-from .errors import ConfigError, ConflictError
+from .errors import ConfigError, ConflictError, StateConsistencyError
 from .models import VerificationResult
 from .paths import normalize_repo_path, paths_overlap
 from .snapshots import capture_snapshot
@@ -435,7 +435,28 @@ def _safe_output_path(
     return target, directories, identities
 
 
-def _read_existing(path: Path, work_key: str) -> tuple[dict[str, Any], str] | None:
+def _validated_reopen_history(
+    root: Path, work_key: str, value: object
+) -> list[dict[str, str]]:
+    try:
+        from .finalize_service import _read_archive, _validate_reopen_history
+
+        _validate_reopen_history(value, work_key)
+        if not isinstance(value, list):
+            raise ConflictError("existing active handoff has invalid reopen history")
+        history = [dict(event) for event in value if isinstance(event, dict)]
+        archived, _ = _read_archive(root / Path(history[-1]["archive"]), work_key)
+    except (ConfigError, OSError, OverflowError, UnicodeError, ValueError) as error:
+        raise ConflictError("existing active handoff has invalid reopen archive") from error
+    archived_history = archived.get("reopenHistory", [])
+    if not isinstance(archived_history, list) or history[:-1] != archived_history:
+        raise ConflictError("existing active handoff has invalid reopen archive")
+    return history
+
+
+def _read_existing(
+    root: Path, path: Path, work_key: str
+) -> tuple[dict[str, Any], str, str] | None:
     if not path.exists():
         return None
     try:
@@ -459,19 +480,28 @@ def _read_existing(path: Path, work_key: str) -> tuple[dict[str, Any], str] | No
         RecursionError,
     ) as error:
         raise ConflictError("existing handoff is not safely replaceable") from error
-    if (
-        not isinstance(metadata, dict)
-        or metadata.get("workKey") != work_key
-        or metadata.get("lifecycle") != "handoff-pending"
-    ):
+    if not isinstance(metadata, dict) or metadata.get("workKey") != work_key:
         raise ConflictError("existing handoff is not safely replaceable")
-    return metadata, body
+    lifecycle = metadata.get("lifecycle")
+    if lifecycle == "active":
+        try:
+            from .finalize_service import _read_handoff
+
+            metadata, body, strict_path, _ = _read_handoff(root, work_key)
+        except (ConfigError, OSError, OverflowError, UnicodeError, ValueError) as error:
+            raise ConflictError("existing active handoff is not safely replaceable") from error
+        if strict_path != path:
+            raise ConflictError("existing active handoff path is invalid")
+        _validated_reopen_history(root, work_key, metadata.get("reopenHistory"))
+    elif lifecycle != "handoff-pending":
+        raise ConflictError("existing handoff is not safely replaceable")
+    return metadata, body, text
 
 
 def _same_evidence(
-    existing: tuple[dict[str, Any], str], metadata: dict[str, Any], body: str
+    existing: tuple[dict[str, Any], str, str], metadata: dict[str, Any], body: str
 ) -> bool:
-    existing_metadata, existing_body = existing
+    existing_metadata, existing_body, _ = existing
     stable_existing = dict(existing_metadata)
     stable_current = dict(metadata)
     stable_existing.pop("recordedAt", None)
@@ -565,7 +595,7 @@ def create_handoff(
     lock = root / ".agent-coordination" / "runtime" / "locks" / f"handoff-{validated_key}.lock"
     try:
         with exclusive_lock(lock, validate=validate_output_directories):
-            existing = _read_existing(target, validated_key)
+            existing = _read_existing(root, target, validated_key)
             if existing is None:
                 try:
                     create_text_exclusive(
@@ -573,6 +603,52 @@ def create_handoff(
                     )
                 except FileExistsError as error:
                     raise ConflictError("handoff was published concurrently") from error
+            elif "reopenHistory" in existing[0]:
+                metadata["reopenHistory"] = _validated_reopen_history(
+                    root, validated_key, existing[0]["reopenHistory"]
+                )
+                text = "---\n" + json.dumps(
+                    metadata, ensure_ascii=False, indent=2, sort_keys=True
+                ) + f"\n---\n{body}"
+                if len(text.encode("utf-8")) > _MAX_HANDOFF_BYTES:
+                    raise ConfigError("handoff is too large")
+                if _same_evidence(existing, metadata, body):
+                    return target
+                if existing[0].get("lifecycle") != "active":
+                    _require_matching_provenance(existing[0], metadata)
+                    atomic_write_text(
+                        target, text, validate=validate_output_directories
+                    )
+                else:
+                    prior_text = existing[2]
+                    atomic_write_text(
+                        target, text, validate=validate_output_directories
+                    )
+                    try:
+                        from .finalize_service import _update_active
+
+                        _update_active(
+                            root,
+                            validated_key,
+                            "handoff-pending",
+                            "unverified",
+                            list(metadata["items"]),
+                            str(metadata["recordedAt"]),
+                        )
+                    except BaseException as primary_error:
+                        try:
+                            atomic_write_text(
+                                target,
+                                prior_text,
+                                validate=validate_output_directories,
+                            )
+                        except BaseException as rollback_error:
+                            raise StateConsistencyError(
+                                "reopened handoff refresh",
+                                primary_error,
+                                rollback_error,
+                            ) from rollback_error
+                        raise
             elif _same_evidence(existing, metadata, body):
                 return target
             else:

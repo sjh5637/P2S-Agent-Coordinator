@@ -3,7 +3,12 @@ from pathlib import Path
 import pytest
 
 from p2s_coord.errors import PlanChangedError
-from p2s_coord.planning import FileMutation, MutationPlan, apply_plan
+from p2s_coord.planning import (
+    FileMutation,
+    MutationPlan,
+    RepositoryObservation,
+    apply_plan,
+)
 
 
 def test_mutation_plan_id_is_deterministic_across_mutation_order(tmp_path: Path) -> None:
@@ -72,6 +77,27 @@ def test_apply_plan_distinguishes_missing_file_from_existing_empty_file(tmp_path
 
     with pytest.raises(PlanChangedError, match="changed after planning"):
         apply_plan(plan)
+
+
+def test_apply_plan_rechecks_opaque_repository_observation_before_writes(
+    tmp_path: Path,
+) -> None:
+    state = {"value": b"before"}
+    observation = RepositoryObservation.capture(
+        tmp_path, "test-state", lambda _repo: state["value"]
+    )
+    plan = MutationPlan.create(
+        tmp_path,
+        (FileMutation.capture(tmp_path, "target.txt", "after"),),
+        {},
+        repository_observations=(observation,),
+    )
+    state["value"] = b"after"
+
+    with pytest.raises(PlanChangedError, match="repository state"):
+        apply_plan(plan)
+
+    assert not (tmp_path / "target.txt").exists()
 
 
 def test_plan_metadata_is_deeply_isolated_before_hashing(tmp_path: Path) -> None:

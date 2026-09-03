@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from pathlib import PurePosixPath, PureWindowsPath
 from types import MappingProxyType
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 from .atomic import atomic_write_bytes, atomic_write_text
 from .errors import PlanChangedError
@@ -154,10 +154,53 @@ class FileObservation:
 
 
 @dataclass(frozen=True)
+class RepositoryObservation:
+    """An opaque, re-readable repository fact guarded by its content hash."""
+
+    name: str
+    before_hash: str
+    reader: Callable[[Path], bytes]
+
+    @classmethod
+    def capture(
+        cls, repo: Path, name: str, reader: Callable[[Path], bytes]
+    ) -> "RepositoryObservation":
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > 128
+            or any(ord(character) < 32 for character in name)
+        ):
+            raise ValueError("repository observation name is invalid")
+        value = reader(Path(repo))
+        if not isinstance(value, bytes):
+            raise TypeError("repository observation reader must return bytes")
+        return cls(name, _digest(value), reader)
+
+    @classmethod
+    def from_bytes(
+        cls,
+        name: str,
+        before_bytes: bytes,
+        reader: Callable[[Path], bytes],
+    ) -> "RepositoryObservation":
+        if (
+            not isinstance(name, str)
+            or not name
+            or len(name) > 128
+            or any(ord(character) < 32 for character in name)
+        ):
+            raise ValueError("repository observation name is invalid")
+        if not isinstance(before_bytes, bytes):
+            raise TypeError("repository observation bytes must be bytes")
+        return cls(name, _digest(before_bytes), reader)
+
+@dataclass(frozen=True)
 class MutationPlan:
     repo: Path
     mutations: tuple[PlannedMutation, ...]
     observations: tuple[FileObservation, ...]
+    repository_observations: tuple[RepositoryObservation, ...]
     metadata: Mapping[str, Any]
     plan_id: str
 
@@ -172,6 +215,7 @@ class MutationPlan:
         mutations: tuple[FileMutation, ...],
         metadata: Mapping[str, Any],
         observations: tuple[FileObservation, ...] = (),
+        repository_observations: tuple[RepositoryObservation, ...] = (),
     ) -> "MutationPlan":
         normalized = []
         for item in mutations:
@@ -218,6 +262,10 @@ class MutationPlan:
             normalized_observations
         ):
             raise ValueError("duplicate observation paths")
+        if len({item.name for item in repository_observations}) != len(
+            repository_observations
+        ):
+            raise ValueError("duplicate repository observations")
         frozen_metadata = _freeze(metadata)
         canonical = {
             "metadata": _json_value(frozen_metadata),
@@ -240,12 +288,21 @@ class MutationPlan:
                     normalized_observations, key=lambda item: item.relative_path
                 )
             ],
+            "repositoryObservations": [
+                {"name": item.name, "before": item.before_hash}
+                for item in sorted(repository_observations, key=lambda item: item.name)
+            ],
         }
         plan_id = _digest(
             json.dumps(canonical, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         )
         return cls(
-            repo.resolve(), planned, normalized_observations, frozen_metadata, plan_id
+            repo.resolve(),
+            planned,
+            normalized_observations,
+            tuple(repository_observations),
+            frozen_metadata,
+            plan_id,
         )
 
 
@@ -265,6 +322,12 @@ def apply_plan(plan: MutationPlan) -> None:
             raise PlanChangedError(f"{mutation.relative_path} changed after planning")
         return plan.repo / mutation.relative_path
 
+    for observation in plan.repository_observations:
+        current = observation.reader(plan.repo)
+        if not isinstance(current, bytes) or _digest(current) != observation.before_hash:
+            raise PlanChangedError(
+                f"repository state {observation.name} changed after planning"
+            )
     for observation in plan.observations:
         try:
             _, canonical_path, comparison_key = _safe_path(

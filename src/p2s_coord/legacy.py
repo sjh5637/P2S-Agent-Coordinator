@@ -7,15 +7,17 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 import re
-import stat
+import subprocess
 
 from .atomic import create_text_exclusive, recoverable_lock
+from .bounded_subprocess import OutputTooLarge, run_bounded
+from .claims import ClaimService
 from .context_service import _validated_work_key
 from .errors import ConfigError, ConflictError
 from .finalize_service import (
     TERMINAL_ITEM_RESULTS,
-    _existing_archives,
     _ledger_text,
+    _json,
     _read_archive,
     _read_handoff,
     _safe_ledger_archive,
@@ -27,7 +29,13 @@ from .handoff_service import (
     _reject_linked_components,
 )
 from .markers import remove_marker
-from .planning import FileMutation, FileObservation, MutationPlan
+from .planning import (
+    FileMutation,
+    FileObservation,
+    MutationPlan,
+    RepositoryObservation,
+)
+from .state_store import ActiveIndexStore
 
 
 _MAX_SOURCE_BYTES = 1024 * 1024
@@ -35,7 +43,8 @@ _MAX_ENTRIES = 1024
 _MAX_P2S_FILES = 4096
 _MAX_REOPEN_HISTORY = 256
 _MAX_REASON_BYTES = 4096
-_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+_MAX_GIT_STATUS_BYTES = 8 * 1024 * 1024
+_MAX_RECORDED_COMMITS = 256
 _KEY_FIELD = re.compile(r"^[ \t]*(?:[-*][ \t]+)?Work-Key:[ \t]*(.*?)[ \t]*$")
 _KEY_VALUE = re.compile(r"`?([a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?)`?")
 _FINAL_FIELDS = {
@@ -46,6 +55,17 @@ _FINAL_FIELDS = {
 }
 _ARCHIVE_MONTH = re.compile(r"[0-9]{4}-(?:0[1-9]|1[0-2])")
 _GENERATION_ARCHIVE = re.compile(r"(.+)\.r([1-9][0-9]{0,2})")
+_TOP_LEVEL_STATUS = re.compile(
+    r"^-[ \t]+상태:[ \t]*`?([a-z]+(?:-[a-z]+)*)`?(?:[ \t].*)?$"
+)
+_RECORDED_COMMIT = re.compile(r"(?<![0-9a-f])([0-9a-f]{7,40})(?![0-9a-f])")
+_P2S_LEDGER_KEY = re.compile(
+    r"^\|[^|]*\|[ \t]*finalized[ \t]*\|[ \t]*Work-Key=([^;]+);"
+)
+_CLAIM_KEYS = {
+    "workKey", "owner", "ownerToken", "paths", "summary", "baseHead",
+    "claimedAt", "updatedAt", "expiresAt",
+}
 
 
 def _safe_key(value: str) -> str:
@@ -72,6 +92,32 @@ def _read_optional(repo: Path, name: str, field: str) -> str | None:
         raise ConfigError(f"{field} is too large for bounded processing") from error
     except (OSError, UnicodeError) as error:
         raise ConfigError(f"unable to read {field} safely") from error
+
+
+def _read_path(path: Path, field: str, limit: int = _MAX_SOURCE_BYTES) -> bytes:
+    try:
+        _reject_linked_components(path, field)
+        return _read_regular_bounded(path, limit, field)
+    except OverflowError as error:
+        raise ConfigError(f"{field} is too large for bounded processing") from error
+    except (OSError, UnicodeError) as error:
+        raise ConfigError(f"unable to read {field} safely") from error
+
+
+def _children(path: Path, field: str) -> list[Path]:
+    _reject_linked_components(path, field)
+    if not path.exists():
+        return []
+    before = _directory_identity(path)
+    try:
+        children = list(path.iterdir())
+    except OSError as error:
+        raise ConfigError(f"unable to inspect {field} safely") from error
+    if len(children) > _MAX_P2S_FILES:
+        raise ConfigError(f"{field} collection is too large")
+    if _directory_identity(path) != before:
+        raise ConfigError(f"{field} directory identity changed")
+    return children
 
 
 def _key_occurrences(source: str, field: str) -> list[tuple[str, int]]:
@@ -127,85 +173,107 @@ def _ledger_keys(repo: Path) -> set[str]:
     return set() if source is None else _ledger_keys_from_source(source)
 
 
+def _file_key(path: Path, *, allow_generation: bool) -> str:
+    if path.suffix != ".md":
+        raise ConfigError("P2S record filename is invalid")
+    stem = path.stem
+    generation_match = _GENERATION_ARCHIVE.fullmatch(stem) if allow_generation else None
+    if generation_match is not None:
+        generation = int(generation_match.group(2))
+        if generation > _MAX_REOPEN_HISTORY:
+            raise ConfigError("P2S archive generation is invalid")
+        stem = generation_match.group(1)
+    return _safe_key(stem)
+
+
+def _record_file_key(path: Path, field: str, *, allow_generation: bool) -> str:
+    _read_path(path, field)
+    return _file_key(path, allow_generation=allow_generation)
+
+
+def _p2s_ledger_keys(root: Path) -> set[str]:
+    path = root / ".agent-coordination" / "ledger.md"
+    _reject_linked_components(path, "P2S ledger")
+    if not path.exists():
+        return set()
+    text = _ledger_text(path)
+    keys: set[str] = set()
+    for line in text.splitlines():
+        match = _P2S_LEDGER_KEY.match(line)
+        if match is None:
+            continue
+        keys.add(_safe_key(match.group(1)))
+        if len(keys) > _MAX_ENTRIES:
+            raise ConfigError("P2S ledger contains too many Work-Key entries")
+    return keys
+
+
+def _active_keys(root: Path) -> set[str]:
+    path = root / ".agent-coordination" / "runtime" / "active.json"
+    _reject_linked_components(path, "active index")
+    if not path.exists():
+        return set()
+    data = _json(_read_path(path, "active index"), "active index", reject_duplicates=True)
+    if not isinstance(data, dict) or set(data) != {"records"}:
+        raise ConfigError("malformed active index")
+    records = data["records"]
+    ActiveIndexStore(root)._validate(records, persisted=True)
+    assert isinstance(records, list)
+    return {_safe_key(record["workKey"]) for record in records}
+
+
+def _claim_keys(root: Path) -> set[str]:
+    claims = root / ".agent-coordination" / "runtime" / "claims"
+    keys: set[str] = set()
+    service = ClaimService(root)
+    for path in _children(claims, "P2S claims"):
+        if path.suffix != ".json":
+            raise ConfigError("claim filename is invalid")
+        data = _json(_read_path(path, "claim"), "claim", reject_duplicates=True)
+        if not isinstance(data, dict) or set(data) not in (
+            _CLAIM_KEYS,
+            _CLAIM_KEYS | {"previousOwner", "reason"},
+        ):
+            raise ConfigError("malformed claim file: fields are invalid")
+        key = _safe_key(data.get("workKey"))
+        for field in ("owner", "ownerToken"):
+            if not isinstance(data.get(field), str) or not data[field].strip():
+                raise ConfigError(f"malformed claim file: {field} is invalid")
+        for field in ("summary", "baseHead"):
+            if not isinstance(data.get(field), str):
+                raise ConfigError(f"malformed claim file: {field} is invalid")
+        paths = data.get("paths")
+        if not isinstance(paths, list) or not paths or any(
+            not isinstance(item, str) or not item.strip() for item in paths
+        ):
+            raise ConfigError("malformed claim file: paths are invalid")
+        for field in ("claimedAt", "updatedAt", "expiresAt"):
+            service._validate_iso_timestamp(data.get(field), field, malformed=True)
+        if path != service._claim_path(key):
+            raise ConfigError("malformed claim file: Work-Key does not match filename")
+        keys.add(key)
+    return keys
+
+
 def _safe_p2s_keys(repo: Path) -> set[str]:
     handoffs = repo / ".agent-coordination" / "handoffs"
     keys: set[str] = set()
-    if handoffs.exists():
-        _directory_identity(handoffs)
-        try:
-            children = list(handoffs.iterdir())
-        except OSError as error:
-            raise ConfigError("unable to inspect P2S handoffs safely") from error
-        if len(children) > _MAX_P2S_FILES:
-            raise ConfigError("P2S handoff collection is too large")
-        for child in children:
-            if child.suffix != ".md":
-                continue
-            try:
-                child_stat = child.lstat()
-            except OSError as error:
-                raise ConfigError("unable to inspect P2S handoff safely") from error
-            if (
-                stat.S_ISLNK(child_stat.st_mode)
-                or not stat.S_ISREG(child_stat.st_mode)
-                or bool(
-                    getattr(child_stat, "st_file_attributes", 0)
-                    & _REPARSE_POINT
-                )
-            ):
-                raise ConfigError("P2S handoff must be a regular non-linked file")
-            generation_match = _GENERATION_ARCHIVE.fullmatch(child.stem)
-            if generation_match is None:
-                keys.add(_safe_key(child.stem))
-            else:
-                if int(generation_match.group(2)) > _MAX_REOPEN_HISTORY:
-                    raise ConfigError("P2S archive generation is invalid")
-                keys.add(_safe_key(generation_match.group(1)))
-        _directory_identity(handoffs)
+    for child in _children(handoffs, "P2S handoffs"):
+        keys.add(_record_file_key(child, "P2S handoff", allow_generation=False))
     archive_root = repo / ".agent-coordination" / "archive"
-    if not archive_root.exists():
-        return keys
-    _directory_identity(archive_root)
-    try:
-        months = list(archive_root.iterdir())
-    except OSError as error:
-        raise ConfigError("unable to inspect P2S archive safely") from error
-    if len(months) > _MAX_P2S_FILES:
-        raise ConfigError("P2S archive collection is too large")
     file_count = 0
-    for month in months:
+    for month in _children(archive_root, "P2S archive"):
         if _ARCHIVE_MONTH.fullmatch(month.name) is None:
             continue
-        _directory_identity(month)
-        try:
-            children = list(month.iterdir())
-        except OSError as error:
-            raise ConfigError("unable to inspect P2S archive safely") from error
+        children = _children(month, "P2S archive month")
         file_count += len(children)
         if file_count > _MAX_P2S_FILES:
             raise ConfigError("P2S archive collection is too large")
         for child in children:
-            if child.suffix != ".md":
-                continue
-            child_stat = child.lstat()
-            if (
-                stat.S_ISLNK(child_stat.st_mode)
-                or not stat.S_ISREG(child_stat.st_mode)
-                or bool(
-                    getattr(child_stat, "st_file_attributes", 0)
-                    & _REPARSE_POINT
-                )
-            ):
-                raise ConfigError("P2S archive must be a regular non-linked file")
-            generation_match = _GENERATION_ARCHIVE.fullmatch(child.stem)
-            if generation_match is None:
-                keys.add(_safe_key(child.stem))
-            else:
-                if int(generation_match.group(2)) > _MAX_REOPEN_HISTORY:
-                    raise ConfigError("P2S archive generation is invalid")
-                keys.add(_safe_key(generation_match.group(1)))
-        _directory_identity(month)
-    _directory_identity(archive_root)
+            keys.add(_record_file_key(child, "P2S archive", allow_generation=True))
+    keys.update(_p2s_ledger_keys(repo))
+    keys.update(_active_keys(repo))
+    keys.update(_claim_keys(repo))
     return keys
 
 
@@ -215,7 +283,8 @@ def p2s_keys(repo: Path) -> set[str]:
 
 def detect_duplicate_keys(repo: Path) -> tuple[str, ...]:
     root = Path(repo)
-    return tuple(sorted(legacy_keys(root) & p2s_keys(root)))
+    legacy = legacy_keys(root) | _ledger_keys(root)
+    return tuple(sorted(legacy & p2s_keys(root)))
 
 
 def _classify(
@@ -223,13 +292,24 @@ def _classify(
 ) -> dict[str, str]:
     classifications: dict[str, str] = {}
     for key, pieces in blocks.items():
-        latest = pieces[-1].casefold()
-        if "verified-complete" in latest:
+        latest = pieces[-1]
+        states = [
+            match.group(1)
+            for line in latest.splitlines()
+            if (match := _TOP_LEVEL_STATUS.fullmatch(line)) is not None
+        ]
+        if len(states) > 1:
+            classification = "ambiguous"
+        elif states == ["verified-complete"]:
             classification = "terminal"
-        elif any(state in latest for state in ("reported", "partial", "active")):
+        elif states and states[0] in {
+            "reported", "partial", "verified-partial", "active"
+        }:
             classification = "active"
-        elif "ignored" in latest:
+        elif states == ["ignored"]:
             classification = "ignored"
+        elif states:
+            classification = "ambiguous"
         elif key in ledger:
             classification = "terminal"
         else:
@@ -243,14 +323,108 @@ def classify_legacy_entries(repo: Path) -> dict[str, str]:
     return _classify(_blocks(root), _ledger_keys(root))
 
 
+def _git_output(root: Path, *args: str, limit: int = 64 * 1024) -> bytes:
+    command = [
+        "git", "-C", str(root), "-c", "core.quotepath=false",
+        "-c", "color.status=false", *args,
+    ]
+    try:
+        return run_bounded(command, stdout_limit=limit).stdout
+    except OutputTooLarge as error:
+        raise ConfigError("Git output is too large for migration planning") from error
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, "stderr", b"")
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", errors="replace").strip()
+        raise ConfigError(f"Git repository is required for migration: {detail or error}") from error
+
+
+def _migration_git_state(root: Path) -> bytes:
+    resolved = root.resolve(strict=True)
+    top = _git_output(resolved, "rev-parse", "--show-toplevel").decode(
+        "utf-8", errors="strict"
+    ).strip()
+    if Path(top).resolve(strict=True) != resolved:
+        raise ConfigError("Git migration root must be the worktree root")
+    head = _git_output(resolved, "rev-parse", "HEAD").strip()
+    branch = _git_output(resolved, "rev-parse", "--abbrev-ref", "HEAD").strip()
+    status = _git_output(
+        resolved,
+        "status", "--porcelain=v1", "-z", "--untracked-files=all",
+        limit=_MAX_GIT_STATUS_BYTES,
+    )
+    return b"head\0" + head + b"\0branch\0" + branch + b"\0status\0" + status
+
+
+def _git_facts(root: Path, state: bytes) -> dict[str, object]:
+    fields = state.split(b"\0", 5)
+    if len(fields) != 6 or fields[:1] != [b"head"] or fields[2:3] != [b"branch"] or fields[4:5] != [b"status"]:
+        raise ConfigError("Git migration state is malformed")
+    status = fields[5]
+    status_entries = status.count(b"\0")
+    return {
+        "head": fields[1].decode("ascii", errors="strict"),
+        "branch": fields[3].decode("utf-8", errors="backslashreplace"),
+        "status": {
+            "clean": not status,
+            "entryCount": status_entries,
+            "sha256": hashlib.sha256(status).hexdigest(),
+        },
+    }
+
+
+def _commit_reachable(root: Path, commit: str) -> bool:
+    command = ["git", "-C", str(root), "merge-base", "--is-ancestor", commit, "HEAD"]
+    try:
+        run_bounded(command, stdout_limit=1024, stderr_limit=4096)
+        return True
+    except subprocess.CalledProcessError:
+        return False
+    except OutputTooLarge as error:
+        raise ConfigError("Git reachability output is too large") from error
+    except OSError as error:
+        raise ConfigError("unable to check Git commit reachability") from error
+
+
+def _recorded_commits(
+    root: Path, blocks: dict[str, tuple[str, ...]]
+) -> dict[str, tuple[dict[str, object], ...]]:
+    result: dict[str, tuple[dict[str, object], ...]] = {}
+    total = 0
+    for key, entries in sorted(blocks.items()):
+        seen: set[str] = set()
+        commits: list[dict[str, object]] = []
+        for entry in entries:
+            for match in _RECORDED_COMMIT.finditer(entry):
+                commit = match.group(1)
+                if commit in seen:
+                    continue
+                seen.add(commit)
+                total += 1
+                if total > _MAX_RECORDED_COMMITS:
+                    raise ConfigError("legacy log contains too many recorded commits")
+                commits.append(
+                    {"commit": commit, "reachable": _commit_reachable(root, commit)}
+                )
+        result[key] = tuple(commits)
+    return result
+
+
 def build_migration_plan(repo: Path) -> MutationPlan:
-    root = Path(repo)
+    root = Path(repo).resolve(strict=True)
+    git_state = _migration_git_state(root)
     log_source = _read_optional(root, "AGENT_WORK_LOG.md", "legacy log")
     ledger_source = _read_optional(root, "AGENT_WORK_LEDGER.md", "legacy ledger")
     blocks = {} if log_source is None else _blocks_from_source(log_source)
     ledger = set() if ledger_source is None else _ledger_keys_from_source(ledger_source)
     classifications = _classify(blocks, ledger)
-    duplicates = tuple(sorted(set(blocks) & p2s_keys(root)))
+    recorded_commits = _recorded_commits(root, blocks)
+    for key, commits in recorded_commits.items():
+        if classifications.get(key) == "terminal" and any(
+            not commit["reachable"] for commit in commits
+        ):
+            classifications[key] = "ambiguous"
+    duplicates = tuple(sorted((set(blocks) | ledger) & p2s_keys(root)))
     if duplicates:
         raise ConflictError(
             "Work-Key exists in legacy and P2S: " + ", ".join(duplicates)
@@ -285,6 +459,8 @@ def build_migration_plan(repo: Path) -> MutationPlan:
     )
     metadata = {
         "classifications": classifications,
+        "gitFacts": _git_facts(root, git_state),
+        "recordedCommits": recorded_commits,
         "requiresUserReview": review,
         "sourcePreserved": True,
         "sourceHashes": {
@@ -310,7 +486,16 @@ def build_migration_plan(repo: Path) -> MutationPlan:
             existed=ledger_source is not None,
         ),
     )
-    return MutationPlan.create(root, tuple(mutations), metadata, observations)
+    git_observation = RepositoryObservation.from_bytes(
+        "migration-git-state", git_state, _migration_git_state
+    )
+    return MutationPlan.create(
+        root,
+        tuple(mutations),
+        metadata,
+        observations,
+        repository_observations=(git_observation,),
+    )
 
 
 def build_detach_plan(repo: Path) -> MutationPlan:
@@ -336,7 +521,7 @@ def ensure_new_key_allowed(repo: Path, work_key: str, legacy_state: str) -> None
         raise ConfigError("legacy state is invalid")
     if legacy_state == "legacy-active":
         raise ConflictError("P2S writes are disabled while legacy-active")
-    legacy = legacy_keys(Path(repo))
+    legacy = legacy_keys(Path(repo)) | _ledger_keys(Path(repo))
     p2s = p2s_keys(Path(repo))
     if key in legacy and key in p2s:
         raise ConflictError(f"Work-Key exists in legacy and P2S: {key}")
@@ -415,6 +600,7 @@ def _same_reopen(
 
 def _canonical_archive(root: Path, key: str) -> Path:
     ledger = root / ".agent-coordination" / "ledger.md"
+    _reject_linked_components(ledger, "P2S ledger")
     text = _ledger_text(ledger)
     matches = [line for line in text.splitlines() if f"Work-Key={key};" in line]
     if len(matches) > 1:
@@ -423,10 +609,46 @@ def _canonical_archive(root: Path, key: str) -> Path:
         archive = _safe_ledger_archive(root, key, matches[0])
         _read_archive(archive, key)
         return archive
-    archives = _existing_archives(root, key)
-    if len(archives) != 1:
-        raise ConflictError(f"expected one canonical archive, found {len(archives)}")
-    return archives[0]
+    archive_root = root / ".agent-coordination" / "archive"
+    generations: dict[int, list[Path]] = {}
+    for month in _children(archive_root, "P2S archive"):
+        if _ARCHIVE_MONTH.fullmatch(month.name) is None:
+            continue
+        for candidate in _children(month, "P2S archive month"):
+            if candidate.suffix != ".md":
+                continue
+            if candidate.name == f"{key}.md":
+                generation = 0
+            else:
+                match = _GENERATION_ARCHIVE.fullmatch(candidate.stem)
+                if match is None or match.group(1) != key:
+                    continue
+                generation = int(match.group(2))
+                if generation > _MAX_REOPEN_HISTORY:
+                    raise ConflictError("archive generation exceeds reopen limit")
+            generations.setdefault(generation, []).append(candidate)
+    if not generations:
+        raise ConflictError("expected one canonical archive, found 0")
+    latest = max(generations)
+    if set(generations) != set(range(latest + 1)) or any(
+        len(paths) != 1 for paths in generations.values()
+    ):
+        raise ConflictError("archive generations do not prove one canonical latest archive")
+    previous_history: list[dict[str, str]] = []
+    for generation in range(latest + 1):
+        candidate = generations[generation][0]
+        metadata, _ = _read_archive(candidate, key)
+        history = _history(metadata.get("reopenHistory"))
+        if len(history) != generation:
+            raise ConflictError("archive generation history is incomplete")
+        if generation:
+            if history[:-1] != previous_history:
+                raise ConflictError("archive generation history diverges")
+            expected_previous = generations[generation - 1][0].relative_to(root).as_posix()
+            if history[-1]["archive"] != expected_previous:
+                raise ConflictError("archive generation history does not identify predecessor")
+        previous_history = history
+    return generations[latest][0]
 
 
 def reopen(repo: Path, work_key: str, reason: str) -> Path:

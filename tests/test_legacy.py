@@ -305,6 +305,67 @@ def test_legacy_ledger_only_key_participates_in_duplicate_and_transition_guards(
         ensure_new_key_allowed(git_repo, "ledger-only", "transition")
 
 
+def test_real_legacy_ledger_table_rows_participate_in_all_key_guards(
+    git_repo: Path,
+) -> None:
+    (git_repo / "AGENT_WORK_LEDGER.md").write_text(
+        "# Agent Work Ledger\n\n"
+        "| Work-Key | 상태 | 마지막 확인 | 근거 | 메모리 정본 | 비고 |\n"
+        "|---|---|---|---|---|---|\n"
+        "| `table-only` | `verified-partial` | 2026-09-01 | evidence | none | pending |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    handoff = git_repo / ".agent-coordination" / "handoffs" / "table-only.md"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text("reserved", encoding="utf-8")
+
+    assert detect_duplicate_keys(git_repo) == ("table-only",)
+    handoff.unlink()
+    with pytest.raises(ConflictError, match="legacy Work-Key"):
+        ensure_new_key_allowed(git_repo, "table-only", "transition")
+
+
+def test_legacy_ledger_table_rejects_malformed_key_and_oversized_row(
+    tmp_path: Path,
+) -> None:
+    ledger = tmp_path / "AGENT_WORK_LEDGER.md"
+    ledger.write_text(
+        "| Work-Key | 상태 | 근거 |\n"
+        "|---|---|---|\n"
+        "| `../escape` | `verified-complete` | evidence |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    with pytest.raises(ConfigError, match="Work-Key"):
+        detect_duplicate_keys(tmp_path)
+
+    ledger.write_text(
+        "| `safe-key` | `verified-complete` | " + "x" * (16 * 1024) + " |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    with pytest.raises(ConfigError, match="line|large|bounded"):
+        detect_duplicate_keys(tmp_path)
+
+
+def test_legacy_ledger_table_unknown_state_cannot_bypass_duplicate_guard(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "AGENT_WORK_LEDGER.md").write_text(
+        "| Work-Key | 상태 | 근거 |\n"
+        "|---|---|---|\n"
+        "| `future-state-key` | `verified-review` | evidence |\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    handoff = tmp_path / ".agent-coordination" / "handoffs" / "future-state-key.md"
+    handoff.parent.mkdir(parents=True)
+    handoff.write_text("reserved", encoding="utf-8")
+
+    assert detect_duplicate_keys(tmp_path) == ("future-state-key",)
+
+
 def test_duplicate_sets_include_every_legacy_and_p2s_store(tmp_path: Path) -> None:
     keys = ("handoff", "archive", "p2s-ledger", "active", "claim", "legacy-ledger")
     _legacy(

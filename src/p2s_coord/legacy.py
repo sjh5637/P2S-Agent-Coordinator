@@ -45,6 +45,7 @@ _MAX_REOPEN_HISTORY = 256
 _MAX_REASON_BYTES = 4096
 _MAX_GIT_STATUS_BYTES = 8 * 1024 * 1024
 _MAX_RECORDED_COMMITS = 256
+_MAX_LEGACY_LINE_BYTES = 16 * 1024
 _KEY_FIELD = re.compile(r"^[ \t]*(?:[-*][ \t]+)?Work-Key:[ \t]*(.*?)[ \t]*$")
 _KEY_VALUE = re.compile(r"`?([a-z0-9](?:[a-z0-9-]{0,126}[a-z0-9])?)`?")
 _FINAL_FIELDS = {
@@ -157,7 +158,35 @@ def legacy_keys(repo: Path) -> set[str]:
 
 def _ledger_keys_from_source(source: str) -> set[str]:
     keys = {key for key, _ in _key_occurrences(source, "legacy ledger")}
+    in_work_key_table = False
     for line in source.splitlines():
+        if len(line.encode("utf-8")) > _MAX_LEGACY_LINE_BYTES:
+            raise ConfigError("legacy ledger line is too large for bounded parsing")
+        stripped = line.strip()
+        if stripped.startswith("|") and stripped.endswith("|"):
+            cells = [cell.strip() for cell in stripped[1:-1].split("|")]
+            if len(cells) >= 2 and cells[0] == "Work-Key":
+                in_work_key_table = True
+                continue
+            if in_work_key_table and cells:
+                if re.fullmatch(r":?-{3,}:?", cells[0]) is not None:
+                    continue
+                raw_key = cells[0]
+                candidate = (
+                    raw_key[1:-1]
+                    if len(raw_key) >= 2
+                    and raw_key.startswith("`")
+                    and raw_key.endswith("`")
+                    else raw_key
+                )
+                keys.add(_safe_key(candidate))
+                if len(keys) > _MAX_ENTRIES:
+                    raise ConfigError(
+                        "legacy ledger contains too many Work-Key entries"
+                    )
+                continue
+        elif stripped:
+            in_work_key_table = False
         marker = "Work-Key="
         if marker not in line:
             continue

@@ -1,0 +1,60 @@
+import json
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).parents[1]
+
+
+def module_command(command: str):
+    module = ROOT / 'scripts' / 'P2S.Install.psm1'
+    return subprocess.run(['pwsh', '-NoProfile', '-Command',
+                           f"$ErrorActionPreference='Stop'; Import-Module '{module}'; {command}"],
+                          capture_output=True, text=True, encoding='utf-8')
+
+
+def test_module_version_hash_and_ownership(tmp_path: Path):
+    payload = tmp_path / 'payload'
+    payload.mkdir()
+    (payload / 'hello.txt').write_text('hello', encoding='utf-8')
+    result = module_command(f"""
+        $version = Get-P2SPackageVersion '{ROOT}';
+        $hash = Get-P2SDirectoryHash '{payload}';
+        $id = [guid]::NewGuid().ToString();
+        Write-P2SOwnerMarker '{payload}' $id $hash;
+        Assert-P2SOwnedDirectory '{payload}' $id $hash;
+        @{{version=$version; hash=$hash; markedHash=(Get-P2SDirectoryHash '{payload}')}} | ConvertTo-Json -Compress
+    """)
+    assert result.returncode == 0, result.stderr
+    value = json.loads(result.stdout)
+    assert value['version'] == '1.0.0'
+    assert value['hash'] == value['markedHash']
+    assert len(value['hash']) == 64
+    marker = json.loads((payload / '.p2s-owner.json').read_text())
+    (payload / 'hello.txt').write_text('modified', encoding='utf-8')
+    result = module_command(f"Assert-P2SOwnedDirectory '{payload}' '{marker['installationId']}' '{value['hash']}'")
+    assert result.returncode != 0
+    assert 'modified' in result.stderr
+
+
+def test_module_rejects_foreign_and_mismatched_ownership(tmp_path: Path):
+    result = module_command(f"Assert-P2SOwnedDirectory '{tmp_path}' '00000000-0000-0000-0000-000000000001' ('a' * 64)")
+    assert result.returncode != 0
+    assert 'owner' in result.stderr.lower()
+
+
+def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
+    manifest = tmp_path / 'install-manifest.json'
+    data = {'schemaVersion': 1, 'packageVersion': '1.0.0',
+            'installationId': '00000000-0000-0000-0000-000000000001',
+            'components': {key: {'path': str(tmp_path / key), 'payloadHash': 'a' * 64}
+                           for key in ('runtime', 'launcher', 'codexPlugin')}}
+    data['components']['claudeSkills'] = [{'path': str(tmp_path / 'skill'), 'payloadHash': 'b' * 64}]
+    manifest.write_text(json.dumps(data), encoding='utf-8')
+    result = module_command(f"$m = Read-P2SManifest '{manifest}'; Write-P2SJsonAtomic '{manifest}' $m; $m.packageVersion")
+    assert result.returncode == 0, result.stderr
+    assert '1.0.0' in result.stdout
+    data['schemaVersion'] = 99
+    manifest.write_text(json.dumps(data), encoding='utf-8')
+    result = module_command(f"Read-P2SManifest '{manifest}'")
+    assert result.returncode != 0
+    assert 'manifest' in result.stderr.lower()

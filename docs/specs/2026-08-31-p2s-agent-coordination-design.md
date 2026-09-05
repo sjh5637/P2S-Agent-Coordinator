@@ -341,6 +341,14 @@ p2s-coord detach --apply <plan-id>
 
 Install and update default to current-user scope. Any PATH change appears as a separate plan item and requires approval. `detach` is read-only by default and removes P2S markers from the selected project only with an approved plan-id; it preserves `.agent-coordination` records. Global uninstall removes runtime, Codex plugin, and Claude skills but never searches for and mutates projects.
 
+### 8.9 User documentation and language policy
+
+The repository provides two user guides describing the same product behavior. `README.md` is the default English guide and links to `README.ko.md` near the top. `README.ko.md` is a complete Korean guide rather than a summary and links back to the English guide.
+
+Both guides cover supported versions and pre-install checks; installation, PATH setup, and validation; new and adopt setup with plan-id application; the complete daily collaboration workflow; claim and owner-token safety; updates and recovery; detach versus uninstall; legacy transition and record preservation; troubleshooting; and a compact CLI reference, with commands users can run directly.
+
+Examples must be verified against the implemented CLI and scripts. The guides do not promise options or recovery behavior that has not been implemented. Install, update, or uninstall changes update both language guides in the same change.
+
 ## 9. Agent workflows
 
 ### 9.1 Small read-only investigation

@@ -33,6 +33,7 @@ def _git(repo: Path, *args: str, max_output: int | None = None) -> bytes:
     try:
         command = [
                 "git",
+                "--no-optional-locks",
                 "-C",
                 str(repo),
                 "-c",

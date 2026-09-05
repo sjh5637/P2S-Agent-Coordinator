@@ -10,12 +10,16 @@ PWSH = "pwsh"
 
 
 def run_ps(script: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    raw = subprocess.run(
         [PWSH, "-NoProfile", "-File", str(script), *arguments],
         check=check,
         capture_output=True,
-        text=True,
-        encoding="utf-8",
+    )
+    return subprocess.CompletedProcess(
+        raw.args,
+        raw.returncode,
+        raw.stdout.decode("utf-8", errors="replace"),
+        raw.stderr.decode("utf-8", errors="replace"),
     )
 
 
@@ -40,7 +44,7 @@ def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> Non
     assert (claude_root / "p2s-coordination-consume" / "SKILL.md").exists()
     assert (codex_root / ".codex-plugin" / "plugin.json").exists()
     launcher = install_root / "bin" / "p2s-coord.cmd"
-    version = subprocess.run([str(launcher), "version"], capture_output=True, text=True, check=True)
+    version = subprocess.run([str(launcher), "version"], capture_output=True, text=True, encoding="mbcs", check=True)
     assert "1.0.0" in version.stdout
     sentinel = tmp_path / "project-records.txt"
     sentinel.write_text("preserve", encoding="utf-8")
@@ -48,7 +52,7 @@ def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> Non
     failed = run_ps(ROOT / "scripts" / "install.ps1", *common, "-Update", "-TestFailAfterStage", check=False)
     assert failed.returncode != 0
     assert current_path.read_bytes() == before
-    assert "1.0.0" in subprocess.run([str(launcher), "version"], capture_output=True, text=True, check=True).stdout
+    assert "1.0.0" in subprocess.run([str(launcher), "version"], capture_output=True, text=True, encoding="mbcs", check=True).stdout
     run_ps(ROOT / "scripts" / "uninstall.ps1", *common)
     assert not install_root.exists()
     assert not codex_root.exists()

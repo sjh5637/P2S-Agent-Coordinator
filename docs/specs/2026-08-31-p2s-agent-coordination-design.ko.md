@@ -488,7 +488,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 
 ### 14.2 협업 상태
 
-- `context`는 archive를 읽지 않고, `rootInstructionPaths`를 항상 안내하며, 최대 20 활성 레코드와 8KB 이하를 출력한다.
+- `context`는 archive를 읽지 않고, `rootInstructionPaths`를 항상 안내하며, 최대 20 활성 레코드와 8 KiB(8,192바이트) 이하를 출력한다.
 - 같은 checkout의 두 번째 Work-Key는 대소문자·슬래시·디렉터리 포함 관계를 정규화한 겹치는 live path를 claim할 수 없다.
 - 다른 worktree의 claim은 공유하지 않으며 이 제한을 출력과 문서에 명시한다.
 - release에는 일치하는 owner token이 필요하다.
@@ -524,7 +524,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 
 ### 14.6 토큰·출력 예산
 
-- context는 최대 8KB, Active Index는 최대 20건, summary는 최대 120자다.
+- context는 최대 8 KiB(8,192바이트), Active Index는 최대 20건, summary는 최대 120자다.
 - docs-route는 조건부 문서를 최대 3개 선택하고 문서 본문을 출력하지 않는다.
 - 일반 시작은 legacy log/ledger, archive, 무관한 memory를 전체 조회하지 않는다.
 - consume은 선택한 Work-Key만 조회한다.
@@ -560,7 +560,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 - 신규 최소 Git 프로젝트의 new setup
 - 기존 AGENTS/CLAUDE/handoff를 가진 adopt 프로젝트
 - `math_play` 구조를 복제한 fixture의 transition 흐름
-- context 8KB, active 20건, summary 120자, docs 3개 출력 예산
+- context 8 KiB(8,192바이트), active 20건, summary 120자, docs 3개 출력 예산
 - 일반 context/consume이 archive·전체 legacy log·무관한 memory를 열지 않는 파일 접근 검증
 - Windows PowerShell에서 설치 → setup 계획 → apply → claim → handoff → consume → finalize → update → uninstall
 

@@ -485,7 +485,7 @@ The command without apply groups legacy entries by Work-Key, compares them with 
 
 ### 14.2 Coordination state
 
-- `context` reads no archive, always lists `rootInstructionPaths`, and prints at most 20 active records within 8 KB.
+- `context` reads no archive, always lists `rootInstructionPaths`, and prints at most 20 active records within 8 KiB (8,192 bytes).
 - in one checkout, a second Work-Key cannot claim a live path that overlaps after case, slash, and ancestor normalization.
 - cross-worktree claims are not shared, and output/documentation states this limitation.
 - release requires the matching owner token.
@@ -521,7 +521,7 @@ The command without apply groups legacy entries by Work-Key, compares them with 
 
 ### 14.6 Token and output budget
 
-- context is at most 8 KB, Active Index at most 20 records, and summary at most 120 characters.
+- context is at most 8 KiB (8,192 bytes), Active Index at most 20 records, and summary at most 120 characters.
 - docs-route selects at most three conditional documents and prints no document body.
 - ordinary startup never reads full legacy log/ledger, archive, or unrelated memory.
 - consume reads only the selected Work-Key.
@@ -557,7 +557,7 @@ The command without apply groups legacy entries by Work-Key, compares them with 
 - new setup in a minimal Git repository;
 - adopt in a repository with existing AGENTS/CLAUDE/handoff;
 - transition using a fixture that mirrors `math_play`;
-- output budgets: context 8 KB, active 20, summary 120, docs three;
+- output budgets: context 8 KiB (8,192 bytes), active 20, summary 120, docs three;
 - file-access assertion that ordinary context/consume does not open archive, full legacy logs, or unrelated memory;
 - Windows PowerShell install → setup plan → apply → claim → handoff → consume → finalize → update → uninstall.
 

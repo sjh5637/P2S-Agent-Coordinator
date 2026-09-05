@@ -1,72 +1,203 @@
 import json
+import re
+import shutil
 import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).parents[1]
 PWSH = "pwsh"
 
 
 def run_ps(script: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    raw = subprocess.run(
-        [PWSH, "-NoProfile", "-File", str(script), *arguments],
-        check=check,
-        capture_output=True,
-    )
-    return subprocess.CompletedProcess(
-        raw.args,
-        raw.returncode,
-        raw.stdout.decode("utf-8", errors="replace"),
-        raw.stderr.decode("utf-8", errors="replace"),
-    )
+    raw = subprocess.run([PWSH, "-NoProfile", "-File", str(script), *arguments], capture_output=True)
+    result = subprocess.CompletedProcess(raw.args, raw.returncode,
+                                         raw.stdout.decode("utf-8", errors="replace"),
+                                         raw.stderr.decode("utf-8", errors="replace"))
+    if check:
+        assert result.returncode == 0, result.stdout + result.stderr
+    return result
 
 
-def roots(tmp_path: Path) -> tuple[Path, Path, Path, tuple[str, ...]]:
-    install_root = tmp_path / "p2s"
-    claude_root = tmp_path / "claude-skills"
-    codex_root = tmp_path / "codex-plugin"
-    common = (
-        "-Scope", "CurrentUser", "-InstallRoot", str(install_root),
-        "-ClaudeSkillsRoot", str(claude_root), "-CodexPluginRoot", str(codex_root),
-    )
-    return install_root, claude_root, codex_root, common
+@dataclass
+class InstallRoots:
+    install: Path
+    claude: Path
+    codex: Path
+
+    def arguments(self) -> tuple[str, ...]:
+        return ("-Scope", "CurrentUser", "-InstallRoot", str(self.install),
+                "-ClaudeSkillsRoot", str(self.claude), "-CodexPluginRoot", str(self.codex))
+
+
+def roots(tmp_path: Path) -> InstallRoots:
+    return InstallRoots(tmp_path / "p2s", tmp_path / "claude-skills", tmp_path / "codex-plugin")
+
+
+def run_install(locations: InstallRoots, *arguments: str, source: Path = ROOT, check: bool = True):
+    return run_ps(source / "scripts" / "install.ps1", *locations.arguments(), *arguments, check=check)
+
+
+def run_uninstall(locations: InstallRoots, *arguments: str, check: bool = True):
+    return run_ps(ROOT / "scripts" / "uninstall.ps1", *locations.arguments(), *arguments, check=check)
+
+
+def copy_source_with_version(tmp_path: Path, version: str) -> Path:
+    source = tmp_path / ("source-" + version)
+    shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".worktrees", "__pycache__", ".pytest_cache"))
+    project = source / "pyproject.toml"
+    project.write_text(re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', project.read_text()), encoding="utf-8")
+    return source
+
+
+def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
+    return {f"{name}/{file.relative_to(path).as_posix()}": file.read_bytes()
+            for name, path in (("install", locations.install), ("claude", locations.claude), ("codex", locations.codex))
+            if path.exists() for file in path.rglob("*") if file.is_file()}
+
+
+def launcher_version(locations: InstallRoots) -> str:
+    return subprocess.run([str(locations.install / "bin" / "p2s-coord.cmd"), "version"],
+                          capture_output=True, text=True, encoding="mbcs", check=True).stdout
 
 
 def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> None:
-    install_root, claude_root, codex_root, common = roots(tmp_path)
-    run_ps(ROOT / "scripts" / "install.ps1", *common)
-    current_path = install_root / "current.json"
-    current = json.loads(current_path.read_text(encoding="utf-8"))
+    locations = roots(tmp_path)
+    run_install(locations)
+    current = json.loads((locations.install / "current.json").read_text(encoding="utf-8"))
     assert current["version"] == "1.0.0"
-    assert Path(current["runtime"]).is_relative_to(install_root / "versions")
-    assert (claude_root / "p2s-coordination-consume" / "SKILL.md").exists()
-    assert (codex_root / ".codex-plugin" / "plugin.json").exists()
-    launcher = install_root / "bin" / "p2s-coord.cmd"
-    version = subprocess.run([str(launcher), "version"], capture_output=True, text=True, encoding="mbcs", check=True)
-    assert "1.0.0" in version.stdout
+    assert Path(current["runtime"]).is_relative_to(locations.install / "versions")
+    assert (locations.claude / "p2s-coordination-consume" / "SKILL.md").exists()
+    assert (locations.codex / ".codex-plugin" / "plugin.json").exists()
+    assert "1.0.0" in launcher_version(locations)
     sentinel = tmp_path / "project-records.txt"
     sentinel.write_text("preserve", encoding="utf-8")
-    before = current_path.read_bytes()
-    failed = run_ps(ROOT / "scripts" / "install.ps1", *common, "-Update", "-TestFailAfterStage", check=False)
-    assert failed.returncode != 0
-    assert current_path.read_bytes() == before
-    assert "1.0.0" in subprocess.run([str(launcher), "version"], capture_output=True, text=True, encoding="mbcs", check=True).stdout
-    run_ps(ROOT / "scripts" / "uninstall.ps1", *common)
-    assert not install_root.exists()
-    assert not codex_root.exists()
+    run_uninstall(locations)
+    assert not locations.install.exists()
+    assert not locations.codex.exists()
     assert sentinel.read_text(encoding="utf-8") == "preserve"
 
 
 @pytest.mark.parametrize("unsafe", [Path(Path.cwd().anchor), Path.home()])
 def test_installer_rejects_broad_install_roots_before_mutation(tmp_path: Path, unsafe: Path) -> None:
-    _, claude_root, codex_root, _ = roots(tmp_path)
-    result = run_ps(
-        ROOT / "scripts" / "install.ps1", "-InstallRoot", str(unsafe),
-        "-ClaudeSkillsRoot", str(claude_root), "-CodexPluginRoot", str(codex_root), check=False,
-    )
+    locations = roots(tmp_path)
+    locations.install = unsafe
+    result = run_install(locations, check=False)
     assert result.returncode != 0
     assert "too broad" in result.stderr
-    assert not claude_root.exists()
-    assert not codex_root.exists()
+    assert not locations.claude.exists()
+    assert not locations.codex.exists()
+
+
+@pytest.mark.parametrize("foreign", ["skill", "plugin", "both"])
+def test_foreign_components_are_preserved(tmp_path: Path, foreign: str):
+    locations = roots(tmp_path)
+    paths = []
+    if foreign in ("skill", "both"):
+        paths.append(locations.claude / "p2s-coordination-consume")
+    if foreign in ("plugin", "both"):
+        paths.append(locations.codex)
+    for path in paths:
+        path.mkdir(parents=True)
+        (path / "sentinel").write_bytes(b"foreign content\x00")
+    before = snapshot_owned_install(locations)
+    result = run_install(locations, check=False)
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
+    assert not (locations.install / "install-manifest.json").exists()
+
+
+def test_install_manifest_and_exact_python(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest = json.loads((locations.install / "install-manifest.json").read_text())
+    assert manifest["schemaVersion"] == 1
+    assert manifest["packageVersion"] == "1.0.0"
+    assert manifest["installationId"]
+    assert set(manifest["components"]) == {"launcher", "runtime", "codexPlugin", "claudeSkills"}
+    assert len(manifest["components"]["claudeSkills"]) == 6
+    current = json.loads((locations.install / "current.json").read_text())
+    expected = subprocess.run(["py", "-3", "-c", "import sys;print(sys.executable)"], capture_output=True, text=True, check=True).stdout.strip()
+    assert current["python"] == expected
+    launcher = (locations.install / "bin" / "p2s-coord.cmd").read_text()
+    assert expected in launcher
+    assert "py -3" not in launcher
+
+
+def test_update_requires_existing_install(tmp_path: Path):
+    locations = roots(tmp_path)
+    result = run_install(locations, "-Update", check=False)
+    assert result.returncode != 0
+    assert not locations.install.exists()
+    assert not locations.claude.exists()
+    assert not locations.codex.exists()
+
+
+@pytest.mark.parametrize("mode", ["reinstall", "same", "lower", "modified"])
+def test_invalid_updates_leave_install_unchanged(tmp_path: Path, mode: str):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = ROOT
+    args = ["-Update"]
+    if mode == "reinstall":
+        args = []
+    elif mode == "lower":
+        source = copy_source_with_version(tmp_path, "0.9.0")
+    elif mode == "modified":
+        source = copy_source_with_version(tmp_path, "1.0.1")
+        (locations.codex / "skills" / "p2s-coordination-start" / "SKILL.md").write_text("modified")
+    before = snapshot_owned_install(locations)
+    result = run_install(locations, *args, source=source, check=False)
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
+
+
+@pytest.mark.parametrize("failure", [None, "AfterStage", "AfterPluginSwap"])
+def test_real_version_update_is_transactional(tmp_path: Path, failure: str | None):
+    locations = roots(tmp_path)
+    run_install(locations)
+    old_manifest = json.loads((locations.install / "install-manifest.json").read_text())
+    before = snapshot_owned_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    # Content changes in both external component types make partial updates observable.
+    for path in (source / "skills").glob("*/SKILL.md"):
+        path.write_text(path.read_text(encoding="utf-8") + "\nNew version plugin\n", encoding="utf-8")
+    for path in (source / "templates" / "claude" / "skills").glob("*/SKILL.md"):
+        path.write_text(path.read_text(encoding="utf-8") + "\nNew version skill\n", encoding="utf-8")
+    args = ["-Update"] + (["-TestFailurePoint", failure] if failure else [])
+    result = run_install(locations, *args, source=source, check=False)
+    if failure:
+        assert result.returncode != 0
+        assert "injected" in result.stderr.lower()
+        assert snapshot_owned_install(locations) == before
+        assert "1.0.0" in launcher_version(locations)
+    else:
+        assert result.returncode == 0, result.stderr
+        current = json.loads((locations.install / "current.json").read_text())
+        manifest = json.loads((locations.install / "install-manifest.json").read_text())
+        assert manifest["packageVersion"] == current["version"] == "1.0.1"
+        assert manifest["installationId"] == old_manifest["installationId"]
+        assert manifest["components"]["runtime"]["path"] == current["runtime"]
+        assert "1.0.1" in launcher_version(locations)
+        for entry in [manifest["components"]["codexPlugin"], *manifest["components"]["claudeSkills"]]:
+            marker = json.loads((Path(entry["path"]) / ".p2s-owner.json").read_text())
+            assert marker["payloadHash"] == entry["payloadHash"]
+        assert "New version plugin" in (locations.codex / "skills" / "p2s-coordination-start" / "SKILL.md").read_text(encoding="utf-8")
+        assert "New version skill" in (locations.claude / "p2s-coordination-consume" / "SKILL.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("python_kind", ["missing", "old"])
+def test_python_preflight_precedes_directory_creation(tmp_path: Path, python_kind: str):
+    locations = roots(tmp_path)
+    launcher = tmp_path / "test-python-launcher.ps1"
+    if python_kind == "old":
+        launcher.write_text("'{\"executable\":\"C:\\\\old-python.exe\",\"version\":[3,10,9]}'", encoding="utf-8")
+    result = run_install(locations, "-PythonLauncher", str(launcher), check=False)
+    assert result.returncode != 0
+    assert "Python 3.11 or newer is required" in result.stderr
+    assert not locations.install.exists()
+    assert not locations.claude.exists()
+    assert not locations.codex.exists()

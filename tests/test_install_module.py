@@ -58,3 +58,43 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
     result = module_command(f"Read-P2SManifest '{manifest}'")
     assert result.returncode != 0
     assert 'manifest' in result.stderr.lower()
+
+
+def test_hash_is_independent_of_creation_order_and_root(tmp_path: Path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for root, names in ((first, ("a", "b")), (second, ("b", "a"))):
+        root.mkdir()
+        for name in names:
+            (root / name).write_text(name)
+    result = module_command(f"(Get-P2SDirectoryHash '{first}') -eq (Get-P2SDirectoryHash '{second}')")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "True"
+
+
+def test_mismatched_owner_marker_is_rejected(tmp_path: Path):
+    result = module_command(f"""
+        Write-P2SOwnerMarker '{tmp_path}' '00000000-0000-0000-0000-000000000001' ('a' * 64);
+        Assert-P2SOwnedDirectory '{tmp_path}' '00000000-0000-0000-0000-000000000002' ('a' * 64)
+    """)
+    assert result.returncode != 0
+    assert "owner marker" in result.stderr
+
+
+def test_failed_rollback_retains_original_backup(tmp_path: Path):
+    stage, target, transaction = tmp_path / "stage", tmp_path / "target", tmp_path / "transaction"
+    for path in (stage, target, transaction):
+        path.mkdir()
+    (stage / "value").write_text("new")
+    (target / "value").write_text("original")
+    # A real exclusive Windows file handle prevents rollback's directory move.
+    result = module_command(f"""
+        $ops = [Collections.Generic.List[hashtable]]::new();
+        $created = [Collections.Generic.List[string]]::new();
+        Add-P2SSwap $ops '{stage}' '{target}' '{target}' '{transaction}';
+        Invoke-P2SSwap $ops[0] $created;
+        $lock = [IO.File]::Open('{target / "value"}', 'Open', 'ReadWrite', 'None');
+        try {{ Undo-P2SSwaps $ops }} finally {{ $lock.Dispose() }}
+    """)
+    assert result.returncode != 0
+    assert (transaction / "backup-0" / "value").read_text() == "original"
+    assert (target / "value").read_text() == "new"

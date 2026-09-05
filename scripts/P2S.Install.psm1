@@ -83,4 +83,162 @@ function Read-P2SManifest([string]$Path) {
     } catch { throw "Invalid P2S install manifest at ${Path}: $($_.Exception.Message)" }
 }
 
+
+function New-P2SInstallationStage {
+    param(
+        [string]$SourceRoot, [string]$Transaction, [string]$RuntimeTarget,
+        [string]$BinTarget, [string]$CodexPluginRoot, [string]$InstallationId,
+        [string]$Python, [string]$Version, [string]$OldRuntime,
+        [string]$CurrentPath, [string]$ManifestPath, $Skills, $SkillTargets, $Operations
+    )
+    $StagedRuntime = Join-Path $Transaction 'runtime'
+    New-Item -ItemType Directory -Path $StagedRuntime | Out-Null
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'src') -Destination $StagedRuntime -Recurse
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'pyproject.toml') -Destination $StagedRuntime
+    # Do not ship interpreter caches; launcher invocations must not mutate owned payloads.
+    Get-ChildItem -LiteralPath $StagedRuntime -Directory -Recurse -Filter __pycache__ | ForEach-Object {
+        $CachePath = Assert-P2SChildPath $_.FullName $StagedRuntime 'staged cache'
+        Remove-Item -LiteralPath $CachePath -Recurse -Force
+    }
+    $PriorPythonPath = $env:PYTHONPATH
+    try {
+        $env:PYTHONPATH = Join-Path $StagedRuntime 'src'
+        $RuntimeVersion = & $Python -B -m p2s_coord version
+        if ($LASTEXITCODE -ne 0 -or $RuntimeVersion -ne $Version) { throw 'Staged runtime version validation failed' }
+    } finally { $env:PYTHONPATH = $PriorPythonPath }
+    $StagedPlugin = Join-Path $Transaction 'plugin'
+    New-Item -ItemType Directory -Path $StagedPlugin | Out-Null
+    Copy-Item -LiteralPath (Join-Path $SourceRoot '.codex-plugin') -Destination $StagedPlugin -Recurse
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'skills') -Destination $StagedPlugin -Recurse
+    $PluginMetadataPath = Join-Path $StagedPlugin '.codex-plugin\plugin.json'
+    $PluginMetadata = Get-Content -Raw -LiteralPath $PluginMetadataPath | ConvertFrom-Json -AsHashtable
+    $PluginMetadata.version = $Version
+    Write-P2SJsonAtomic $PluginMetadataPath $PluginMetadata
+    $StagedBin = Join-Path $Transaction 'bin'
+    New-Item -ItemType Directory -Path $StagedBin | Out-Null
+    $LauncherText = @'
+@echo off
+setlocal
+set "PYTHONDONTWRITEBYTECODE=1"
+for /f "usebackq tokens=*" %%i in (`powershell -NoProfile -Command "(Get-Content -Raw '%~dp0..\current.json' | ConvertFrom-Json).runtime"`) do set "P2S_RUNTIME=%%i"
+set "PYTHONPATH=%P2S_RUNTIME%\src"
+"__PYTHON__" -B -m p2s_coord %*
+exit /b %errorlevel%
+'@
+    $LauncherText.Replace('__PYTHON__', $Python.Replace('%', '%%')) | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.cmd') -Encoding ascii
+    $Components = @{
+        runtime = New-P2SStagedComponent $StagedRuntime $RuntimeTarget $InstallationId
+        launcher = New-P2SStagedComponent $StagedBin $BinTarget $InstallationId
+        codexPlugin = New-P2SStagedComponent $StagedPlugin $CodexPluginRoot $InstallationId
+        claudeSkills = @()
+    }
+    Add-P2SSwap $Operations $StagedRuntime $RuntimeTarget $OldRuntime $Transaction
+    Add-P2SSwap $Operations $StagedBin $BinTarget $BinTarget $Transaction
+    Add-P2SSwap $Operations $StagedPlugin $CodexPluginRoot $CodexPluginRoot $Transaction
+    for ($Index = 0; $Index -lt $Skills.Count; $Index++) {
+        $StagedSkill = Join-Path $Transaction ("skill-" + $Index)
+        Copy-Item -LiteralPath $Skills[$Index].FullName -Destination $StagedSkill -Recurse
+        if (-not (Test-Path -LiteralPath (Join-Path $StagedSkill 'SKILL.md') -PathType Leaf)) { throw 'Missing staged SKILL.md' }
+        $Components.claudeSkills += New-P2SStagedComponent $StagedSkill $SkillTargets[$Index] $InstallationId
+        Add-P2SSwap $Operations $StagedSkill $SkillTargets[$Index] $SkillTargets[$Index] $Transaction
+    }
+    $StagedCurrent = Join-Path $Transaction 'current.json'
+    Write-P2SJsonAtomic $StagedCurrent @{ version = $Version; runtime = $RuntimeTarget; python = $Python }
+    $StagedManifest = Join-Path $Transaction 'install-manifest.json'
+    Write-P2SJsonAtomic $StagedManifest @{ schemaVersion = 1; packageVersion = $Version; installationId = $InstallationId; components = $Components }
+    Read-P2SManifest $StagedManifest | Out-Null
+    Add-P2SSwap $Operations $StagedCurrent $CurrentPath $CurrentPath $Transaction
+    Add-P2SSwap $Operations $StagedManifest $ManifestPath $ManifestPath $Transaction
+}
+
+function Assert-P2SSafeRoot([string]$Value, [string]$Label) {
+    if ([string]::IsNullOrWhiteSpace($Value)) { throw "$Label must not be empty" }
+    $Full = [IO.Path]::GetFullPath($Value).TrimEnd('\')
+    $DriveRoot = [IO.Path]::GetPathRoot($Full).TrimEnd('\')
+    $UserRoot = [IO.Path]::GetFullPath([Environment]::GetFolderPath('UserProfile')).TrimEnd('\')
+    if ($Full -eq $DriveRoot -or $Full -eq $UserRoot) { throw "$Label is too broad for recursive operations: $Full" }
+    $Ancestor = $Full
+    while ($Ancestor) {
+        if ((Test-Path -LiteralPath $Ancestor) -and
+            ((Get-Item -LiteralPath $Ancestor -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "$Label must not traverse a link: $Ancestor"
+        }
+        $Ancestor = Split-Path -Parent $Ancestor
+    }
+    return $Full
+}
+
+function Assert-P2SChildPath([string]$Child, [string]$Parent, [string]$Label) {
+    $ChildFull = [IO.Path]::GetFullPath($Child)
+    $ParentFull = [IO.Path]::GetFullPath($Parent).TrimEnd('\') + '\'
+    if (-not $ChildFull.StartsWith($ParentFull, [StringComparison]::OrdinalIgnoreCase)) {
+        throw "$Label escapes its owned root: $ChildFull"
+    }
+    return $ChildFull
+}
+
+function Resolve-P2SPython([string]$Launcher = 'py') {
+    try {
+        $global:LASTEXITCODE = 0
+        $Result = & $Launcher -3 -c 'import json,sys; print(json.dumps({"executable":sys.executable,"version":list(sys.version_info[:3])}))' 2>&1
+        if ($LASTEXITCODE -ne 0) { throw 'Python launcher failed' }
+        $Info = ($Result -join [Environment]::NewLine) | ConvertFrom-Json
+        $Version = [version]::new([int]$Info.version[0], [int]$Info.version[1], [int]$Info.version[2])
+        if ($Version -lt [version]'3.11.0' -or
+            -not [IO.Path]::IsPathFullyQualified($Info.executable) -or
+            -not (Test-Path -LiteralPath $Info.executable -PathType Leaf)) { throw 'unsupported Python' }
+        return [string]$Info.executable
+    } catch { throw "Python 3.11 or newer is required. $($_.Exception.Message)" }
+}
+
+function New-P2SDirectory([string]$Path, $CreatedDirectories) {
+    if (Test-Path -LiteralPath $Path -PathType Container) { return }
+    if (Test-Path -LiteralPath $Path) { throw "Directory path is occupied: $Path" }
+    $Parent = Split-Path -Parent $Path
+    if ($Parent) { New-P2SDirectory $Parent $CreatedDirectories }
+    New-Item -ItemType Directory -Path $Path | Out-Null
+    $CreatedDirectories.Add($Path)
+}
+
+function Add-P2SSwap($Operations, [string]$Staged, [string]$Target, [string]$OldPath, [string]$Transaction) {
+    $Operations.Add(@{
+        staged = $Staged; target = $Target; oldPath = $OldPath
+        backup = Join-Path $Transaction ("backup-" + $Operations.Count)
+        movedOld = $false; movedNew = $false
+    })
+}
+
+function Invoke-P2SSwap($Operation, $CreatedDirectories) {
+    New-P2SDirectory (Split-Path -Parent $Operation.target) $CreatedDirectories
+    if ($Operation.oldPath -and (Test-Path -LiteralPath $Operation.oldPath)) {
+        Move-Item -LiteralPath $Operation.oldPath -Destination $Operation.backup
+        $Operation.movedOld = $true
+    }
+    if (Test-Path -LiteralPath $Operation.target) { throw "Swap target is occupied: $($Operation.target)" }
+    Move-Item -LiteralPath $Operation.staged -Destination $Operation.target
+    $Operation.movedNew = $true
+}
+
+function Undo-P2SSwaps($Operations) {
+    $Failures = [Collections.Generic.List[string]]::new()
+    for ($Index = $Operations.Count - 1; $Index -ge 0; $Index--) {
+        $Operation = $Operations[$Index]
+        try {
+            if ($Operation.movedNew) {
+                # Move the new payload back into the private transaction, preserving it if rollback fails.
+                Move-Item -LiteralPath $Operation.target -Destination $Operation.staged
+            }
+            if ($Operation.movedOld) { Move-Item -LiteralPath $Operation.backup -Destination $Operation.oldPath }
+        } catch { $Failures.Add($_.Exception.Message) }
+    }
+    if ($Failures.Count) { throw ($Failures -join '; ') }
+}
+
+function New-P2SStagedComponent([string]$Path, [string]$Target, [string]$InstallationId) {
+    $Hash = Get-P2SDirectoryHash $Path
+    Write-P2SOwnerMarker $Path $InstallationId $Hash
+    Assert-P2SOwnedDirectory $Path $InstallationId $Hash
+    return @{path = $Target; payloadHash = $Hash}
+}
+
 Export-ModuleMember -Function *-P2S*

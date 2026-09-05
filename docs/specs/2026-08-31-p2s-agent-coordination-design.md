@@ -73,7 +73,7 @@ Target project
 
 ### 5.1 Shared command
 
-`p2s-coord` is the only component that writes coordination state. It uses Python standard library only, runs locally, and outputs compact human-readable text by default with optional JSON for tests.
+`p2s-coord` is the only component that writes coordination state. It uses Python standard library only and runs locally. `context` outputs human-readable text capped at 8 KiB. State-changing commands and structured-query commands use JSON by default for stable agent consumption. `doctor` defaults to human-readable text and offers `--json` for structured output. `version` reports the runtime package version only; `doctor --setup` reports runtime, plugin, skills, and config-schema compatibility.
 
 ### 5.2 Skills
 
@@ -92,7 +92,7 @@ Skills are short instructions. State validation, atomic writes, and formatting b
 
 The `P2S-Agent-Coordinator` Git repository is the distribution source of truth. The installer places a versioned local runtime and thin launcher under `%USERPROFILE%\\.p2s-agent-coordinator` by default, registers a personal Codex plugin based on `.codex-plugin/plugin.json`, and installs user-scoped `p2s-coordination-*` skills for Claude Code. A target project receives only `.agent-coordination` state and markers, never tool binaries or a machine-specific absolute install path.
 
-An update installs the new version alongside the old one and atomically switches a `current` pointer. If update fails, the previous version remains usable. Removal may delete installed P2S runtime, plugin, skills, and explicitly approved markers only. It never automatically deletes project handoffs, ledgers, archives, or legacy logs. `p2s-coord version` and `doctor --setup` report compatibility among installed version, config schema, and project records.
+An update installs the new version alongside the old one and atomically switches a `current` pointer. If update fails, the previous version remains usable. Removal may delete installed P2S runtime, plugin, skills, and explicitly approved markers only. It never automatically deletes project handoffs, ledgers, archives, or legacy logs. `p2s-coord version` reports the runtime package version; `doctor --setup` reports runtime, plugin, skills, and config-schema compatibility.
 
 ## 6. Target-project layout
 
@@ -235,7 +235,7 @@ Behavior:
 p2s-coord context [--path <repo-path>] [--work-key <key>]
 ```
 
-Reads current `HEAD`, concise Git status, at most 20 Active Index records, and `rootInstructionPaths` from config. `READ ALWAYS` includes those compact instruction paths but never duplicates their contents; `CLAUDE.md` is one for `math_play`. With a path, it shows only overlapping claims. It opens detailed handoff only for an explicit Work-Key. Default output is at most 8 KB.
+Reads current `HEAD`, concise Git status, at most 20 Active Index records, and `rootInstructionPaths` from config. `READ ALWAYS` includes those compact instruction paths but never duplicates their contents; `CLAUDE.md` is one for `math_play`. With a path, it shows only overlapping claims. It opens detailed handoff only for an explicit Work-Key. Output is human-readable text capped at 8 KiB.
 
 ### 8.3 `claim`, `renew`, `release`, and `takeover`
 
@@ -308,6 +308,8 @@ The shared CLI cannot technically know whether a human or Claude executed it. Th
 ```text
 p2s-coord doctor [--setup] [--json]
 ```
+
+`doctor` defaults to human-readable text; `--json` selects stable structured output for agent consumption. `doctor --setup` includes runtime, plugin, skills, and config-schema compatibility.
 
 Read-only checks:
 
@@ -511,7 +513,7 @@ The command without apply groups legacy entries by Work-Key, compares them with 
 
 ### 14.5 Installation lifecycle
 
-- `version` reports runtime, Codex plugin, Claude skills, and config-schema versions.
+- `version` reports the runtime package version only; `doctor --setup` reports runtime, Codex plugin, Claude skills, and config-schema compatibility.
 - a failed update leaves the previous version executable.
 - removal deletes P2S-owned installation and approved markers only, preserving project and legacy records.
 - detach is read-only by default and removes no marker without an approved plan-id.

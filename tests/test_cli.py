@@ -214,6 +214,35 @@ def test_context_emits_the_service_bytes_without_repr_or_extra_newline(git_repo:
     assert not completed.stdout.startswith("b''")
 
 
+def test_output_contract_separates_human_and_machine_commands(git_repo: Path) -> None:
+    _setup(git_repo)
+
+    context = _cli(git_repo, "context", "--path", "README.md")
+    assert context.returncode == 0, context.stderr
+    assert "READ ALWAYS" in context.stdout
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(context.stdout)
+
+    claimed = _cli(
+        git_repo,
+        "claim",
+        "--work-key",
+        "OUTPUT-CONTRACT",
+        "--agent",
+        "codex",
+        "--path",
+        "src/output.py",
+        "--summary",
+        "Verify output contract",
+    )
+    assert claimed.returncode == 0, claimed.stderr
+    assert set(json.loads(claimed.stdout)) == {"ownerToken", "workKey"}
+
+    version = _cli(git_repo, "version")
+    assert version.returncode == 0, version.stderr
+    assert version.stdout == "1.0.0\n"
+
+
 def test_wrong_owner_token_is_not_echoed_and_returns_conflict(git_repo: Path) -> None:
     _setup(git_repo)
     claimed = _cli(

@@ -5,8 +5,9 @@
 ## 작업 위치
 
 - 저장소: `P2S-Agent-Coordinator`
-- 브랜치: `feature/p2s-agent-coordinator-v1`
-- 작업 트리: `.worktrees/feature-p2s-agent-coordinator-v1`
+- 브랜치: `main`
+- 작업 폴더: `C:\work\P2S-Agent-Coordinator`
+- 기존 개발 worktree: `.worktrees/feature-p2s-agent-coordinator-v1` (보존됨)
 - 상세 계획: `2026-08-31-p2s-agent-coordinator-implementation.md`
 
 ## 단계별 상태
@@ -21,7 +22,11 @@
 | 14 | 설치·업데이트·제거 | 구현·격리 설치/rollback 검증 완료 |
 | 15 | E2E·문서·실제 프로젝트 adopt 계획 | fixture E2E·read-only adopt 계획 완료; 최종 회귀 검증 완료 |
 
-## 현재 재개 지점
+## 통합 상태
+
+기능 브랜치의 `0d5b694`까지 메인 폴더의 `main`에 fast-forward 병합했다. 이후 작업은 위 메인 폴더에서 진행한다.
+
+## 이전 구현 이력
 
 Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다. 후속 안전성 변경은 `eebd52b`, `7f993d4`로 저장했고 GitHub의 기능 브랜치에 푸시했다. Task 11·12 구현과 검토를 마쳤으며 다음 구현 단계는 Task 13 역할별 플러그인·스킬이다.
 
@@ -46,4 +51,4 @@ Task 11·12는 독립 명세 검토와 품질·보안 검토에서 승인됐다.
 
 ## 주의
 
-제품 전체는 아직 완성되지 않았다. 최종 E2E가 남아 있으므로 설치 가능한 완성본으로 안내하지 않는다. 다음은 Task 15 fixture E2E·문서·실제 프로젝트 read-only adopt 계획 단계다.
+위 단계별 상태와 실제 테스트 결과를 기준으로 판단한다. 실제 `math_play`에 대한 설치·adopt 적용은 별도 승인 대상이며 수행하지 않았다.

@@ -100,6 +100,12 @@ def test_no_match_uses_read_only_without_conditional_documents() -> None:
     assert result.verification_profile == "read-only"
 
 
+@pytest.mark.parametrize("intent", ["", "   ", "\t\r\n"])
+def test_route_rejects_blank_intent(intent: str) -> None:
+    with pytest.raises(ConfigError, match="intent"):
+        route_documents(_config(), "ui", intent, [])
+
+
 def test_empty_globs_match_and_windows_paths_match_case_insensitively(
     monkeypatch,
 ) -> None:

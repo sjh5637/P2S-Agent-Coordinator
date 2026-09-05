@@ -70,13 +70,20 @@ class ClaimService:
                 raise ConflictError(f"Work-Key is already claimed: {work_key}")
             for existing in existing_claims:
                 for current_path in paths:
-                    if any(paths_overlap(current_path, old_path) for old_path in existing["paths"]):
-                        raise ConflictError(f"claim path overlap with {existing['workKey']}")
+                    for old_path in existing["paths"]:
+                        if paths_overlap(current_path, old_path):
+                            raise ConflictError(
+                                "claim path overlap: "
+                                f"existing Work-Key={existing['workKey']} "
+                                f"owner={existing['owner']} path={old_path} "
+                                f"expiresAt={existing['expiresAt']}; "
+                                f"requested Work-Key={work_key} path={current_path}"
+                            )
 
             claim = {
                 "workKey": work_key,
                 "owner": owner,
-                "ownerToken": secrets.token_urlsafe(24),
+                "ownerToken": secrets.token_hex(24),
                 "paths": paths,
                 "summary": request.summary,
                 "baseHead": base_head,
@@ -233,7 +240,7 @@ class ClaimService:
             updated_claim = dict(
                 claim,
                 owner=new_owner,
-                ownerToken=secrets.token_urlsafe(24),
+            ownerToken=secrets.token_hex(24),
                 updatedAt=updated_at,
                 expiresAt=new_expiry,
                 previousOwner=claim["owner"],

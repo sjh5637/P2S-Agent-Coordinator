@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -53,6 +54,12 @@ def test_claim_records_valid_iso_claimed_at(tmp_path: Path) -> None:
 
     assert created["claimedAt"] == NOW
     assert "createdAt" not in created
+
+
+def test_generated_owner_token_is_safe_as_a_separate_cli_option_value(tmp_path: Path) -> None:
+    created = ClaimService(tmp_path).claim(request())
+
+    assert re.fullmatch(r"[0-9a-f]{48}", created["ownerToken"])
 
 
 def test_default_case_behavior_can_infer_case_insensitive_platform(

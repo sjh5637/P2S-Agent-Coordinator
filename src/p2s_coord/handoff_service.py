@@ -267,8 +267,10 @@ def _read_report(path: Path) -> dict[str, object]:
     keys = set(data)
     if keys - _REQUIRED_REPORT_KEYS - _OPTIONAL_REPORT_KEYS or _REQUIRED_REPORT_KEYS - keys:
         raise ConfigError("report has unexpected or missing fields")
-    if data["lifecycleState"] != "handoff-pending":
-        raise ConfigError("report lifecycleState must be handoff-pending")
+    if data["lifecycleState"] not in {"handoff-pending", "blocked", "paused"}:
+        raise ConfigError(
+            "report lifecycleState must be handoff-pending, blocked, or paused"
+        )
     _nonempty_string(data["summary"], "summary")
     data["items"] = _validate_items(data["items"])
     data["tests"] = _validate_tests(data["tests"])
@@ -493,7 +495,7 @@ def _read_existing(
         if strict_path != path:
             raise ConflictError("existing active handoff path is invalid")
         _validated_reopen_history(root, work_key, metadata.get("reopenHistory"))
-    elif lifecycle != "handoff-pending":
+    elif lifecycle not in {"handoff-pending", "blocked", "paused"}:
         raise ConflictError("existing handoff is not safely replaceable")
     return metadata, body, text
 
@@ -534,21 +536,15 @@ def _require_matching_provenance(
         raise ConflictError("handoff provenance does not match existing publication")
 
 
-def create_handoff(
+def _create_handoff_from_report(
     repo: Path,
     work_key: str,
-    report_path: Path,
+    report: dict[str, object],
     claim_metadata: object = None,
 ) -> Path:
-    """Create or safely refresh one metadata-only handoff artifact."""
     validated_key = _validated_work_key(work_key)
     if validated_key is None:
         raise ConfigError("Work-Key must be a safe identifier")
-    try:
-        resolved_report_path = Path(report_path)
-    except TypeError as error:
-        raise ConfigError("report path must be path-like") from error
-    report = _read_report(resolved_report_path)
     snapshot = capture_snapshot(Path(repo))
     root = Path(repo).resolve(strict=True)
     claim_scope, base_head, claim_owner = _claim_facts(
@@ -558,7 +554,7 @@ def create_handoff(
         "schemaVersion": 1,
         "workKey": validated_key,
         "recordedAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-        "lifecycle": "handoff-pending",
+        "lifecycle": report["lifecycleState"],
         "verificationResult": "unverified",
         "items": report["items"],
         "tests": report["tests"],
@@ -662,3 +658,43 @@ def create_handoff(
     except OSError as error:
         raise ConfigError(f"unable to write handoff: {error}") from error
     return target
+
+
+def _validated_report_path(report_path: Path) -> dict[str, object]:
+    try:
+        resolved_report_path = Path(report_path)
+    except TypeError as error:
+        raise ConfigError("report path must be path-like") from error
+    return _read_report(resolved_report_path)
+
+
+def create_handoff(
+    repo: Path,
+    work_key: str,
+    report_path: Path,
+    claim_metadata: object = None,
+) -> Path:
+    """Create or safely refresh one metadata-only handoff artifact."""
+    report = _validated_report_path(report_path)
+    if report["lifecycleState"] != "handoff-pending":
+        raise ConfigError("report lifecycleState must be handoff-pending")
+    return _create_handoff_from_report(repo, work_key, report, claim_metadata)
+
+
+def create_handoff_with_lifecycle(
+    repo: Path,
+    work_key: str,
+    report_path: Path,
+    claim_metadata: object = None,
+    *,
+    keep_claim: bool,
+) -> tuple[Path, str]:
+    """Publish from one validated report read and return its claim lifecycle."""
+    report = _validated_report_path(report_path)
+    lifecycle = str(report["lifecycleState"])
+    expected = {"blocked", "paused"} if keep_claim else {"handoff-pending"}
+    if lifecycle not in expected:
+        detail = "blocked or paused" if keep_claim else "handoff-pending"
+        raise ConfigError(f"report lifecycleState must be {detail}")
+    target = _create_handoff_from_report(repo, work_key, report, claim_metadata)
+    return target, lifecycle

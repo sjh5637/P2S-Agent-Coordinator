@@ -11,6 +11,7 @@ import re
 import subprocess
 
 from .bounded_subprocess import OutputTooLarge, run_bounded
+from . import __version__
 from .claims import ClaimService
 from .config import validate_config
 from .errors import ConfigError, ConflictError, GitError
@@ -33,10 +34,25 @@ _MAX_DOCUMENT_BYTES = 8 * _LIMIT
 _MAX_HANDOFFS = 20
 _ACTIVE_INDEX_TEMP = re.compile(r"\.active\.json\.[0-9a-f]{16}\.tmp")
 _SETUP_CODES = {"INVALID_CONFIG", "VERSION_MISMATCH", "CONTEXT_BUDGET"}
+_SETUP_CODES.update({
+    "INSTALL_RUNTIME_MISSING",
+    "INSTALL_RUNTIME_MISMATCH",
+    "CODEX_PLUGIN_MISSING",
+    "CODEX_PLUGIN_MISMATCH",
+    "CLAUDE_SKILLS_MISSING",
+})
 _READ_ERRORS = (ConfigError, ConflictError, GitError, OSError, ValueError,
                 TypeError, OverflowError, RecursionError, OutputTooLarge)
 _CLAIM_FIELDS = {"workKey", "owner", "ownerToken", "paths", "summary",
                  "baseHead", "claimedAt", "updatedAt", "expiresAt"}
+_CLAUDE_SKILLS = (
+    "p2s-coordination-setup",
+    "p2s-coordination-start",
+    "p2s-coordination-docs-route",
+    "p2s-coordination-handoff",
+    "p2s-coordination-consume",
+    "p2s-coordination-doctor",
+)
 
 
 @dataclass(frozen=True)
@@ -114,6 +130,110 @@ def _claim(root: Path, path: Path) -> dict:
     for field in ("claimedAt", "updatedAt", "expiresAt"):
         service._validate_iso_timestamp(data[field], field)
     return dict(data, paths=normalized)
+
+
+def _setup_root(environment_name: str, *default_parts: str) -> Path:
+    configured = os.environ.get(environment_name)
+    if configured:
+        return Path(configured)
+    return Path.home().joinpath(*default_parts)
+
+
+def _setup_json(path: Path, field: str) -> dict | None:
+    try:
+        value = _json(_read(path), field, reject_duplicates=True)
+        return value if isinstance(value, dict) else None
+    except _READ_ERRORS:
+        return None
+
+
+def setup_diagnostics(repo: Path) -> dict[str, object]:
+    """Report installation compatibility without modifying project or user state."""
+    root = Path(repo).absolute()
+    issues = list(run_doctor(root).issues)
+
+    install_root = _setup_root("P2S_INSTALL_ROOT", ".p2s-agent-coordinator")
+    current = _setup_json(install_root / "current.json", "installation pointer")
+    installed_version = current.get("version") if current else None
+    runtime_value = current.get("runtime") if current else None
+    runtime_present = False
+    if isinstance(installed_version, str) and isinstance(runtime_value, str):
+        expected_runtime = install_root / "versions" / installed_version
+        try:
+            runtime_path = Path(runtime_value)
+            _reject_linked_components(expected_runtime, "installed runtime")
+            _reject_linked_components(runtime_path, "installed runtime")
+            runtime_present = (
+                expected_runtime.is_dir()
+                and runtime_path.resolve(strict=True) == expected_runtime.resolve(strict=True)
+            )
+        except _READ_ERRORS:
+            runtime_present = False
+    runtime_compatible = runtime_present and installed_version == __version__
+    if not runtime_present:
+        issues.append(Issue("INSTALL_RUNTIME_MISSING", "Installed runtime pointer is missing or invalid."))
+    elif not runtime_compatible:
+        issues.append(Issue("INSTALL_RUNTIME_MISMATCH", "Installed runtime version does not match this package."))
+
+    config_path = root / ".agent-coordination/config.json"
+    config = _setup_json(config_path, "configuration")
+    coordination_version = config.get("coordinationVersion") if config else None
+    schema_version = config.get("schemaVersion") if config else None
+    config_compatible = coordination_version == __version__ and schema_version == 1
+
+    plugin_root = _setup_root(
+        "P2S_CODEX_PLUGIN_ROOT", ".codex", "plugins", "p2s-agent-coordination"
+    )
+    plugin = _setup_json(plugin_root / ".codex-plugin" / "plugin.json", "Codex plugin")
+    plugin_present = plugin is not None
+    plugin_version = plugin.get("version") if plugin else None
+    plugin_compatible = (
+        plugin_present
+        and plugin.get("name") == "p2s-agent-coordination"
+        and plugin_version == __version__
+    )
+    if not plugin_present:
+        issues.append(Issue("CODEX_PLUGIN_MISSING", "Codex plugin manifest is missing or invalid."))
+    elif not plugin_compatible:
+        issues.append(Issue("CODEX_PLUGIN_MISMATCH", "Codex plugin version does not match this package."))
+
+    skills_root = _setup_root("P2S_CLAUDE_SKILLS_ROOT", ".claude", "skills")
+    missing_skills = []
+    for skill in _CLAUDE_SKILLS:
+        path = skills_root / skill / "SKILL.md"
+        try:
+            _read(path)
+        except _READ_ERRORS:
+            missing_skills.append(skill)
+    skills_compatible = not missing_skills
+    if missing_skills:
+        issues.append(Issue("CLAUDE_SKILLS_MISSING", "One or more Claude role skills are missing."))
+
+    result = DoctorResult(tuple(issues))
+    return {
+        "mode": "setup",
+        "runtime": {
+            "packageVersion": __version__,
+            "installedVersion": installed_version,
+            "compatible": runtime_compatible,
+        },
+        "config": {
+            "schemaVersion": schema_version,
+            "coordinationVersion": coordination_version,
+            "compatible": config_compatible,
+        },
+        "codexPlugin": {
+            "present": plugin_present,
+            "version": plugin_version,
+            "compatible": plugin_compatible,
+        },
+        "claudeSkills": {
+            "missing": missing_skills,
+            "compatible": skills_compatible,
+        },
+        "issues": [asdict(issue) for issue in result.issues],
+        "exitCode": result.exit_code,
+    }
 
 
 def run_doctor(repo: Path) -> DoctorResult:
@@ -314,7 +434,7 @@ def run_doctor(repo: Path) -> DoctorResult:
                     seen.add(key)
                     active_keys.add(key)
                     handoff = handoffs.get(key)
-                    if handoff is not None and handoff["lifecycle"] != "handoff-pending" and (
+                    if handoff is not None and (
                         record["lifecycleState"] != handoff["lifecycle"] or
                         record["verificationResult"] != handoff["verificationResult"]
                     ):

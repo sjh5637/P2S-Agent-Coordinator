@@ -16,14 +16,14 @@
 | 1–9 | 패키지, 설정, 안전한 파일 쓰기, setup, claim, context, 문서 라우팅, handoff, consume/finalize | 구현·검토 완료; Task 9 마지막 커밋 `8fa05c9` |
 | 10 | 레거시 이전, detach, reopen | 구현·명세·품질 검토·전체 테스트 완료 |
 | 11 | 읽기 전용 doctor 진단 | 구현·명세·품질 검토 완료; 집중 테스트 40개 통과 |
-| 12 | 공개 CLI 명령 연결 | 미착수 |
+| 12 | 공개 CLI 명령 연결 | 구현·명세·품질 검토 완료; CLI 테스트 31개 통과 |
 | 13 | Codex 플러그인·Claude 역할별 스킬 | 미착수 |
 | 14 | 설치·업데이트·제거 | 미착수 |
 | 15 | E2E·문서·실제 프로젝트 adopt 계획 | 미착수 |
 
 ## 현재 재개 지점
 
-Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다. 후속 안전성 변경은 `eebd52b`, `7f993d4`로 저장했고 GitHub의 기능 브랜치에 푸시했다. Task 11 구현과 검토를 마쳤으며 다음 구현 단계는 Task 12 공개 CLI 연결이다.
+Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다. 후속 안전성 변경은 `eebd52b`, `7f993d4`로 저장했고 GitHub의 기능 브랜치에 푸시했다. Task 11·12 구현과 검토를 마쳤으며 다음 구현 단계는 Task 13 역할별 플러그인·스킬이다.
 
 - 명시적 커밋 라벨만 파싱하고 한국어 복수 커밋 목록을 지원한다.
 - detach 시 관리 마커 밖의 줄바꿈과 빈 줄을 보존한다.
@@ -33,8 +33,12 @@ Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다.
 - doctor는 잘못된 설정·marker·claim·Active Index·handoff·archive/ledger·레거시 중복과 snapshot drift를 읽기 전용으로 진단한다.
 - 중단된 Active Index 원자 쓰기 임시 파일을 본문을 읽지 않고 탐지하며 Git index를 갱신하지 않는다.
 - 조작된 상태에서도 진단 작업량이 제한되도록 문서 256개/8MiB, claim 20개·scope 4,096개, handoff 20개, archive 4,096개 전역 상한을 적용한다.
+- CLI는 setup/context/claim/renew/release/takeover/docs-route/handoff/consume/finalize/reopen/doctor/migrate-legacy/detach/version을 연결한다. plan 명령은 매번 현재 상태로 재계산해 plan-id를 대조한다.
+- owner token은 claim·takeover 성공 출력에서만 반환하며 다른 출력과 오류에는 넣지 않는다. 별도 CLI option 값으로 항상 전달 가능하도록 hex 형식으로 생성하며, 충돌에는 Work-Key·소유자·겹친 경로·만료 시각만 제공한다.
+- `--keep-claim` handoff는 bounded report 한 번 읽기로 blocked/paused lifecycle을 handoff와 Active Index 양쪽에 보존한다.
+- `doctor --setup`은 설치 runtime 포인터, config schema, Codex plugin, Claude 역할별 skill의 호환성을 읽기 전용으로 출력하며 Task 14 설치기는 동일한 환경변수 경로 계약을 사용한다.
 
-Task 11 집중 테스트는 `40 passed`이며 독립 명세 검토와 품질·보안 검토에서 승인됐다. 커밋 직전 전체 검증은 `528 passed, 1 skipped in 83.88s`였고 compileall과 diff 검사도 통과했다.
+Task 11·12는 독립 명세 검토와 품질·보안 검토에서 승인됐다. Task 12 커밋 직전 전체 검증은 `565 passed, 1 skipped in 105.19s`였고 compileall과 staged diff 검사도 통과했다.
 
 안전성 경계: 이 검사는 파일 시스템 수준의 compare-and-swap이나 여러 파일의 단일 트랜잭션을 제공하지 않는다. 협업자는 claim/lock 절차를 따라야 하며, 경로·내용 충돌이나 복구 실패는 오류로 보고한다. partial finalize의 handoff-first 중간 상태는 명시적 재호출로 복구하며 자동 복구 데몬은 없다.
 
@@ -42,4 +46,4 @@ Task 11 집중 테스트는 `40 passed`이며 독립 명세 검토와 품질·�
 
 ## 주의
 
-제품 전체는 아직 완성되지 않았다. CLI 연결·플러그인·설치·최종 E2E가 남아 있으므로 설치 가능한 완성본으로 안내하지 않는다. Task 12부터 상세 계획을 이어서 실행한다.
+제품 전체는 아직 완성되지 않았다. 플러그인·설치·최종 E2E가 남아 있으므로 설치 가능한 완성본으로 안내하지 않는다. Task 13부터 상세 계획을 이어서 실행한다.

@@ -148,8 +148,7 @@ def route_documents(
     if not isinstance(config, dict):
         raise ConfigError("config must be an object")
     change_type = _require_string(change_type, "change_type")
-    if not isinstance(intent, str):
-        raise ConfigError("intent must be a string")
+    intent = _require_string(intent, "intent")
     requested_paths = _require_string_list(paths, "paths")
 
     roots = _require_string_list(

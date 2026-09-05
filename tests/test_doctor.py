@@ -224,14 +224,14 @@ def test_partial_handoff_active_mismatch(repo):
     assert "ACTIVE_HANDOFF_MISMATCH" in codes(repo)
 
 
-def test_claim_pause_with_pending_handoff_is_valid(repo):
+def test_claim_pause_with_pending_handoff_is_reported_as_mismatch(repo):
     claim(repo)
     report_path = write(repo, "report.json", json.dumps(report()))
     create_handoff(repo, "work", report_path, ClaimService(repo).public_metadata("work"))
     records = ActiveIndexStore(repo).load()
     records[0]["lifecycleState"] = "blocked"
     ActiveIndexStore(repo).replace(records)
-    assert run_doctor(repo).issues == ()
+    assert "ACTIVE_HANDOFF_MISMATCH" in codes(repo)
 
 
 def test_doctor_snapshot_does_not_refresh_git_index(repo):

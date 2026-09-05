@@ -132,7 +132,7 @@ def _read_handoff(
     if metadata.get("schemaVersion") != 1:
         raise ConfigError("handoff schemaVersion must be 1")
     lifecycle = metadata.get("lifecycle")
-    if lifecycle not in {"handoff-pending", "active", "blocked"}:
+    if lifecycle not in {"handoff-pending", "active", "blocked", "paused"}:
         raise ConfigError("handoff lifecycle is invalid")
     items = metadata.get("items")
     if not isinstance(items, list) or not items or len(items) > _MAX_ITEMS:

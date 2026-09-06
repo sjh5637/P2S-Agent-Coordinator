@@ -58,26 +58,57 @@ function Assert-P2SOwnedDirectory([string]$Path, [string]$InstallationId, [strin
     if ((Get-P2SDirectoryHash $Path) -ne $ExpectedHash) { throw "Owned content was modified: $Path" }
 }
 
+function Test-P2SExactObjectKeys($Value, [string[]]$RequiredKeys) {
+    if ($Value -isnot [Collections.IDictionary] -or $Value.Count -ne $RequiredKeys.Count) {
+        return $false
+    }
+    foreach ($Key in $RequiredKeys) {
+        if (-not $Value.Contains($Key)) { return $false }
+    }
+    return $true
+}
+
+function Assert-P2SManifestComponent($Entry, [string]$Label) {
+    if (-not (Test-P2SExactObjectKeys $Entry @('path', 'payloadHash'))) {
+        throw "$Label must be an object with exactly path and payloadHash"
+    }
+    if ($Entry.path -isnot [string] -or [string]::IsNullOrWhiteSpace($Entry.path) -or
+        -not [IO.Path]::IsPathFullyQualified($Entry.path)) {
+        throw "$Label path must be a nonblank fully qualified string"
+    }
+    if ($Entry.payloadHash -isnot [string] -or [string]::IsNullOrWhiteSpace($Entry.payloadHash) -or
+        $Entry.payloadHash -notmatch '^[a-f0-9]{64}$') {
+        throw "$Label payloadHash must be a lowercase SHA-256 string"
+    }
+}
+
 function Read-P2SManifest([string]$Path) {
     try {
         $Manifest = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json -AsHashtable
+        if ($Manifest -isnot [Collections.IDictionary]) { throw 'manifest must be an object' }
         $Guid = [guid]::Empty
-        if ($Manifest.schemaVersion -ne 1 -or
+        if ($Manifest.schemaVersion -isnot [long] -or $Manifest.schemaVersion -ne 1 -or
+            $Manifest.packageVersion -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Manifest.packageVersion) -or
+            $Manifest.installationId -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Manifest.installationId) -or
             -not [guid]::TryParse($Manifest.installationId, [ref]$Guid) -or
             $Guid -eq [guid]::Empty -or $Manifest.packageVersion -notmatch '^\d+\.\d+\.\d+$') {
             throw 'invalid schema, version, or installation ID'
         }
         $Components = $Manifest.components
-        if ($Components.Count -ne 4 -or
-            @('launcher', 'runtime', 'codexPlugin', 'claudeSkills' | Where-Object { -not $Components.ContainsKey($_) }).Count) {
+        if (-not (Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills'))) {
             throw 'invalid components'
         }
-        $Entries = @($Components.launcher, $Components.runtime, $Components.codexPlugin) + @($Components.claudeSkills)
-        if (@($Components.claudeSkills).Count -eq 0) { throw 'missing Claude skills' }
-        foreach ($Entry in $Entries) {
-            if (-not [IO.Path]::IsPathFullyQualified($Entry.path) -or $Entry.payloadHash -notmatch '^[a-f0-9]{64}$') {
-                throw 'invalid component path or payload hash'
-            }
+        Assert-P2SManifestComponent $Components.launcher 'launcher component'
+        Assert-P2SManifestComponent $Components.runtime 'runtime component'
+        Assert-P2SManifestComponent $Components.codexPlugin 'Codex plugin component'
+        $Skills = $Components.claudeSkills
+        if ($Skills -isnot [object[]] -or $Skills.Count -eq 0) {
+            throw 'claudeSkills must be a nonempty array'
+        }
+        foreach ($Entry in @($Skills)) {
+            Assert-P2SManifestComponent $Entry 'Claude skill component'
         }
         return $Manifest
     } catch { throw "Invalid P2S install manifest at ${Path}: $($_.Exception.Message)" }

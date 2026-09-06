@@ -360,6 +360,24 @@ def test_uninstall_rejects_tampering_before_mutation(
         assert (foreign / "sentinel.txt").read_text(encoding="utf-8") == "preserve"
 
 
+def test_uninstall_rejects_single_object_claude_skills_before_mutation(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["components"]["claudeSkills"] = manifest["components"]["claudeSkills"][0]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "manifest" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+
+
 def test_uninstall_preserves_unrelated_files_and_parent_siblings(tmp_path: Path) -> None:
     locations = InstallRoots(
         tmp_path / "p2s",

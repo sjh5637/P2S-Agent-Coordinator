@@ -2,6 +2,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).parents[1]
 
 
@@ -58,6 +60,95 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
     result = module_command(f"Read-P2SManifest '{manifest}'")
     assert result.returncode != 0
     assert 'manifest' in result.stderr.lower()
+
+
+@pytest.mark.parametrize(
+    "malformation",
+    [
+        "schema-float",
+        "schema-string",
+        "blank-version",
+        "non-string-installation-id",
+        "components-null",
+        "components-extra-key",
+        "component-string",
+        "component-missing-field",
+        "component-extra-field",
+        "non-string-path",
+        "non-string-hash",
+        "skills-object",
+        "skills-null",
+        "skills-string",
+        "skills-empty",
+        "skill-scalar",
+        "skill-missing-field",
+        "skill-extra-field",
+        "skill-non-string-path",
+        "skill-non-string-hash",
+    ],
+)
+def test_manifest_rejects_malformed_component_schema(
+    tmp_path: Path, malformation: str
+) -> None:
+    manifest = tmp_path / "install-manifest.json"
+    entry = {"path": str(tmp_path / "component"), "payloadHash": "a" * 64}
+    data = {
+        "schemaVersion": 1,
+        "packageVersion": "1.0.0",
+        "installationId": "00000000-0000-0000-0000-000000000001",
+        "components": {
+            "launcher": dict(entry),
+            "runtime": dict(entry),
+            "codexPlugin": dict(entry),
+            "claudeSkills": [dict(entry)],
+        },
+    }
+    if malformation == "schema-float":
+        data["schemaVersion"] = 1.0
+    elif malformation == "schema-string":
+        data["schemaVersion"] = "1"
+    elif malformation == "blank-version":
+        data["packageVersion"] = " "
+    elif malformation == "non-string-installation-id":
+        data["installationId"] = 1
+    elif malformation == "components-null":
+        data["components"] = None
+    elif malformation == "components-extra-key":
+        data["components"]["unexpected"] = dict(entry)
+    elif malformation == "component-string":
+        data["components"]["launcher"] = "invalid"
+    elif malformation == "component-missing-field":
+        data["components"]["runtime"].pop("payloadHash")
+    elif malformation == "component-extra-field":
+        data["components"]["codexPlugin"]["unexpected"] = True
+    elif malformation == "non-string-path":
+        data["components"]["launcher"]["path"] = 123
+    elif malformation == "non-string-hash":
+        data["components"]["runtime"]["payloadHash"] = ["a" * 64]
+    elif malformation == "skills-object":
+        data["components"]["claudeSkills"] = dict(entry)
+    elif malformation == "skills-null":
+        data["components"]["claudeSkills"] = None
+    elif malformation == "skills-string":
+        data["components"]["claudeSkills"] = "invalid"
+    elif malformation == "skills-empty":
+        data["components"]["claudeSkills"] = []
+    elif malformation == "skill-scalar":
+        data["components"]["claudeSkills"] = [1]
+    elif malformation == "skill-missing-field":
+        data["components"]["claudeSkills"][0].pop("path")
+    elif malformation == "skill-extra-field":
+        data["components"]["claudeSkills"][0]["unexpected"] = True
+    elif malformation == "skill-non-string-path":
+        data["components"]["claudeSkills"][0]["path"] = None
+    else:
+        data["components"]["claudeSkills"][0]["payloadHash"] = 42
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    result = module_command(f"Read-P2SManifest '{manifest}'")
+
+    assert result.returncode != 0
+    assert "manifest" in result.stderr.lower()
 
 
 def test_hash_is_independent_of_creation_order_and_root(tmp_path: Path):

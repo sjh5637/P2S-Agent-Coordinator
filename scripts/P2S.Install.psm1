@@ -119,13 +119,41 @@ function New-P2SInstallationStage {
     $LauncherText = @'
 @echo off
 setlocal
-set "PYTHONDONTWRITEBYTECODE=1"
-for /f "usebackq tokens=*" %%i in (`powershell -NoProfile -Command "(Get-Content -Raw '%~dp0..\current.json' | ConvertFrom-Json).runtime"`) do set "P2S_RUNTIME=%%i"
-set "PYTHONPATH=%P2S_RUNTIME%\src"
-"__PYTHON__" -B -m p2s_coord %*
-exit /b %errorlevel%
+set "P2S_CURRENT_PATH=%~dp0..\current.json"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0p2s-coord.ps1" %*
+exit /b %ERRORLEVEL%
 '@
-    $LauncherText.Replace('__PYTHON__', $Python.Replace('%', '%%')) | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.cmd') -Encoding ascii
+    $LauncherHelperText = @'
+$ErrorActionPreference = 'Stop'
+
+try {
+    if ([string]::IsNullOrWhiteSpace($env:P2S_CURRENT_PATH)) {
+        throw 'P2S_CURRENT_PATH is missing'
+    }
+    $Current = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:P2S_CURRENT_PATH | ConvertFrom-Json
+    $Runtime = [string]$Current.runtime
+    $Python = [string]$Current.python
+    if ([string]::IsNullOrWhiteSpace($Runtime)) { throw 'current.json runtime is missing' }
+    if ([string]::IsNullOrWhiteSpace($Python)) { throw 'current.json python is missing' }
+    if (-not (Test-Path -LiteralPath $Runtime -PathType Container)) {
+        throw 'current.json runtime directory does not exist'
+    }
+    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+        throw 'current.json python executable does not exist'
+    }
+    $env:PYTHONDONTWRITEBYTECODE = '1'
+    $env:PYTHONPATH = Join-Path $Runtime 'src'
+    $global:LASTEXITCODE = $null
+    & $Python -B -m p2s_coord @args
+    if ($null -eq $LASTEXITCODE) { throw 'Python process did not report an exit code' }
+    exit [int]$LASTEXITCODE
+} catch {
+    [Console]::Error.WriteLine("P2S launcher failed: $($_.Exception.Message)")
+    exit 1
+}
+'@
+    $LauncherText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.cmd') -Encoding ascii
+    $LauncherHelperText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.ps1') -Encoding ascii
     $Components = @{
         runtime = New-P2SStagedComponent $StagedRuntime $RuntimeTarget $InstallationId
         launcher = New-P2SStagedComponent $StagedBin $BinTarget $InstallationId

@@ -64,6 +64,11 @@ def launcher_version(locations: InstallRoots) -> str:
                           capture_output=True, text=True, encoding="mbcs", check=True).stdout
 
 
+def run_launcher(locations: InstallRoots, *arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([str(locations.install / "bin" / "p2s-coord.cmd"), *arguments],
+                          capture_output=True, text=True, encoding="mbcs", errors="replace")
+
+
 def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> None:
     locations = roots(tmp_path)
     run_install(locations)
@@ -110,7 +115,7 @@ def test_foreign_components_are_preserved(tmp_path: Path, foreign: str):
     assert not (locations.install / "install-manifest.json").exists()
 
 
-def test_install_manifest_and_exact_python(tmp_path: Path):
+def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
     manifest = json.loads((locations.install / "install-manifest.json").read_text())
@@ -123,8 +128,90 @@ def test_install_manifest_and_exact_python(tmp_path: Path):
     expected = subprocess.run(["py", "-3", "-c", "import sys;print(sys.executable)"], capture_output=True, text=True, check=True).stdout.strip()
     assert current["python"] == expected
     launcher = (locations.install / "bin" / "p2s-coord.cmd").read_text()
-    assert expected in launcher
     assert "py -3" not in launcher
+    selected_python = tmp_path / "selected-python.cmd"
+    selected_python.write_text("@echo off\necho selected interpreter\n", encoding="ascii")
+    current_path = locations.install / "current.json"
+    current["python"] = str(selected_python)
+    current_path.write_text(json.dumps(current), encoding="utf-8")
+
+    result = run_launcher(locations, "version")
+
+    assert result.returncode == 0
+    assert result.stdout == "selected interpreter\n"
+    assert result.stderr == ""
+
+
+def test_launcher_preserves_cli_arguments(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    capture_script = tmp_path / "capture args.py"
+    capture_script.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="utf-8",
+    )
+    selected_python = tmp_path / "selected python.cmd"
+    exact_python = subprocess.run(
+        ["py", "-3", "-c", "import sys;print(sys.executable)"],
+        capture_output=True, text=True, check=True,
+    ).stdout.strip()
+    selected_python.write_text(
+        f'@echo off\n"{exact_python}" "{capture_script}" %*\n',
+        encoding="ascii",
+    )
+    current_path = locations.install / "current.json"
+    current = json.loads(current_path.read_text(encoding="utf-8"))
+    current["python"] = str(selected_python)
+    current_path.write_text(json.dumps(current), encoding="utf-8")
+    arguments = ("plain", "two words", "owner's", "rock & roll")
+
+    result = run_launcher(locations, *arguments)
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == ["-B", "-m", "p2s_coord", *arguments]
+    assert result.stderr == ""
+
+
+def test_launcher_update_handles_special_characters_in_install_root(tmp_path: Path):
+    locations = roots(tmp_path)
+    locations.install = tmp_path / "owner's 설치 & tools"
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    run_install(locations, "-Update", source=source)
+
+    result = run_launcher(locations, "version")
+
+    assert result.returncode == 0
+    assert result.stdout == "1.0.1\n"
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("corruption", [
+    "invalid-json", "missing-runtime", "missing-python",
+    "nonexistent-runtime", "nonexistent-python",
+])
+def test_launcher_rejects_corrupt_current_json_without_global_fallback(tmp_path: Path, corruption: str):
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    if corruption == "invalid-json":
+        current_path.write_text("not json", encoding="utf-8")
+    else:
+        current = json.loads(current_path.read_text(encoding="utf-8"))
+        field = corruption.split("-", 1)[1]
+        if corruption.startswith("missing-"):
+            current.pop(field)
+        else:
+            current[field] = str(tmp_path / f"does-not-exist-{field}")
+        current_path.write_text(json.dumps(current), encoding="utf-8")
+
+    result = run_launcher(locations, "version")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    if corruption.startswith("nonexistent-"):
+        assert f"current.json {field}" in result.stderr
+        assert "does not exist" in result.stderr
 
 
 def test_update_requires_existing_install(tmp_path: Path):

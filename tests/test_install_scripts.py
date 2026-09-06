@@ -282,6 +282,200 @@ def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> Non
     assert sentinel.read_text(encoding="utf-8") == "preserve"
 
 
+def test_uninstall_refuses_modified_skill_before_deleting_anything(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    skill = locations.claude / "p2s-coordination-consume" / "SKILL.md"
+    skill.write_text(skill.read_text(encoding="utf-8") + "\nuser edit\n", encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "modified" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+    assert skill.exists()
+    assert locations.codex.exists()
+    assert (locations.install / "versions" / "1.0.0").exists()
+    assert (locations.install / "bin").exists()
+    assert (locations.install / "current.json").exists()
+    assert (locations.install / "install-manifest.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("tamper", "message"),
+    [
+        ("missing-owner", "owner marker"),
+        ("wrong-owner", "owner marker"),
+        ("escaped-component", "escapes its owned root"),
+        ("wrong-launcher-path", "installation roots"),
+        ("wrong-runtime-path", "installation roots"),
+        ("wrong-plugin-path", "installation roots"),
+        ("wrong-payload-hash", "owner marker"),
+        ("malformed-manifest", "install manifest"),
+    ],
+)
+def test_uninstall_rejects_tampering_before_mutation(
+    tmp_path: Path, tamper: str, message: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    foreign = tmp_path / "foreign-component"
+    if tamper == "missing-owner":
+        (locations.codex / ".p2s-owner.json").unlink()
+    elif tamper == "wrong-owner":
+        marker_path = locations.codex / ".p2s-owner.json"
+        marker = json.loads(marker_path.read_text(encoding="utf-8"))
+        marker["installationId"] = "b9cafc10-25f8-4b9b-9b48-18692971403b"
+        marker_path.write_text(json.dumps(marker), encoding="utf-8")
+    elif tamper == "escaped-component":
+        foreign.mkdir()
+        (foreign / "sentinel.txt").write_text("preserve", encoding="utf-8")
+        manifest["components"]["claudeSkills"][0]["path"] = str(foreign)
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif tamper == "wrong-launcher-path":
+        manifest["components"]["launcher"]["path"] = str(locations.install / "other-bin")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif tamper == "wrong-runtime-path":
+        manifest["components"]["runtime"]["path"] = str(locations.install / "versions" / "9.9.9")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif tamper == "wrong-plugin-path":
+        manifest["components"]["codexPlugin"]["path"] = str(locations.codex.parent / "other-plugin")
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    elif tamper == "wrong-payload-hash":
+        manifest["components"]["claudeSkills"][-1]["payloadHash"] = "0" * 64
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    else:
+        manifest_path.write_text("{ malformed", encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert message in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+    if foreign.exists():
+        assert (foreign / "sentinel.txt").read_text(encoding="utf-8") == "preserve"
+
+
+def test_uninstall_preserves_unrelated_files_and_parent_siblings(tmp_path: Path) -> None:
+    locations = InstallRoots(
+        tmp_path / "p2s",
+        tmp_path / "claude-skills",
+        tmp_path / "codex-plugins" / "p2s-agent-coordination",
+    )
+    run_install(locations)
+    install_note = locations.install / "user-notes.txt"
+    install_note.write_text("preserve", encoding="utf-8")
+    unrelated_skill = locations.claude / "my-own-skill" / "SKILL.md"
+    unrelated_skill.parent.mkdir()
+    unrelated_skill.write_text("preserve", encoding="utf-8")
+    unrelated_plugin = locations.codex.parent / "my-own-plugin" / "plugin.json"
+    unrelated_plugin.parent.mkdir()
+    unrelated_plugin.write_text("preserve", encoding="utf-8")
+
+    run_uninstall(locations)
+
+    assert install_note.read_text(encoding="utf-8") == "preserve"
+    assert locations.install.exists()
+    assert not (locations.install / "bin").exists()
+    assert not (locations.install / "versions").exists()
+    assert not (locations.install / "current.json").exists()
+    assert not (locations.install / "install-manifest.json").exists()
+    assert unrelated_skill.read_text(encoding="utf-8") == "preserve"
+    assert not (locations.claude / "p2s-coordination-consume").exists()
+    assert unrelated_plugin.read_text(encoding="utf-8") == "preserve"
+    assert not locations.codex.exists()
+
+
+def test_uninstall_refuses_missing_manifest_and_repeated_uninstall(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest_path.unlink()
+    before = snapshot_owned_install(locations)
+
+    missing = run_uninstall(locations, check=False)
+
+    assert missing.returncode != 0
+    assert "manifest" in missing.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+
+    # Restore a valid installation in fresh roots so the second invocation exercises
+    # the already-absent case after a successful manifest-driven uninstall.
+    repeated_locations = InstallRoots(
+        tmp_path / "repeated-p2s",
+        tmp_path / "repeated-claude",
+        tmp_path / "repeated-codex",
+    )
+    run_install(repeated_locations)
+    run_uninstall(repeated_locations)
+    sentinel = tmp_path / "unrelated.txt"
+    sentinel.write_text("preserve", encoding="utf-8")
+
+    repeated = run_uninstall(repeated_locations, check=False)
+
+    assert repeated.returncode != 0
+    assert "manifest" in repeated.stderr.lower() or "already absent" in repeated.stderr.lower()
+    assert sentinel.read_text(encoding="utf-8") == "preserve"
+
+
+def test_uninstall_deletes_only_manifest_listed_skills(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    omitted = Path(manifest["components"]["claudeSkills"].pop()["path"])
+    listed = [Path(entry["path"]) for entry in manifest["components"]["claudeSkills"]]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    run_uninstall(locations)
+
+    assert omitted.exists()
+    assert all(not path.exists() for path in listed)
+
+
+@pytest.mark.parametrize("unsafe_root", ["install", "claude", "codex"])
+def test_uninstaller_rejects_broad_roots_before_mutation(
+    tmp_path: Path, unsafe_root: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    before = snapshot_owned_install(locations)
+    unsafe_locations = InstallRoots(locations.install, locations.claude, locations.codex)
+    setattr(unsafe_locations, unsafe_root, Path.home())
+
+    result = run_uninstall(unsafe_locations, check=False)
+
+    assert result.returncode != 0
+    assert "too broad" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+
+
+def test_uninstall_reports_mid_delete_failure_without_claiming_success(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+
+    result = run_uninstall(
+        locations, "-TestFailurePoint", "CodexPlugin", check=False
+    )
+
+    assert result.returncode != 0
+    assert "Failed to remove Codex plugin at" in result.stderr
+    assert str(locations.codex) in result.stderr
+    assert "injected filesystem failure" in result.stderr
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+    assert not (locations.install / "bin").exists()
+    assert not (locations.install / "versions" / "1.0.0").exists()
+    assert locations.codex.exists()
+    assert (locations.claude / "p2s-coordination-consume").exists()
+    assert (locations.install / "current.json").exists()
+    assert manifest_path.exists()
+
+
 @pytest.mark.parametrize("unsafe", [Path(Path.cwd().anchor), Path.home()])
 def test_installer_rejects_broad_install_roots_before_mutation(tmp_path: Path, unsafe: Path) -> None:
     locations = roots(tmp_path)

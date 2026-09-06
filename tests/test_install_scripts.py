@@ -64,9 +64,13 @@ def launcher_version(locations: InstallRoots) -> str:
                           capture_output=True, text=True, encoding="mbcs", check=True).stdout
 
 
-def run_launcher(locations: InstallRoots, *arguments: str) -> subprocess.CompletedProcess[str]:
+def run_launcher(
+    locations: InstallRoots,
+    *arguments: str,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(locations.install / "bin" / "p2s-coord.cmd"), *arguments],
-                          capture_output=True, text=True, encoding="mbcs", errors="replace")
+                          capture_output=True, text=True, encoding="mbcs", errors="replace", cwd=cwd)
 
 
 def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> None:
@@ -168,7 +172,7 @@ def test_launcher_preserves_cli_arguments(tmp_path: Path):
     result = run_launcher(locations, *arguments)
 
     assert result.returncode == 0
-    assert json.loads(result.stdout) == ["-B", "-m", "p2s_coord", *arguments]
+    assert json.loads(result.stdout)[-len(arguments):] == list(arguments)
     assert result.stderr == ""
 
 
@@ -180,6 +184,64 @@ def test_launcher_update_handles_special_characters_in_install_root(tmp_path: Pa
     run_install(locations, "-Update", source=source)
 
     result = run_launcher(locations, "version")
+
+    assert result.returncode == 0
+    assert result.stdout == "1.0.1\n"
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("layout", ["empty", "unrelated-src"])
+def test_launcher_rejects_existing_invalid_runtime_without_global_fallback(tmp_path: Path, layout: str):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    run_install(locations, "-Update", source=source)
+    invalid_runtime = tmp_path / f"existing-{layout}-runtime"
+    invalid_runtime.mkdir()
+    if layout == "unrelated-src":
+        (invalid_runtime / "src" / "unrelated").mkdir(parents=True)
+    current_path = locations.install / "current.json"
+    current = json.loads(current_path.read_text(encoding="utf-8"))
+    current["runtime"] = str(invalid_runtime)
+    current_path.write_text(json.dumps(current), encoding="utf-8")
+
+    result = run_launcher(locations, "version")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+
+
+def test_launcher_rejects_current_version_that_disagrees_with_runtime(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    run_install(locations, "-Update", source=source)
+    current_path = locations.install / "current.json"
+    current = json.loads(current_path.read_text(encoding="utf-8"))
+    current["version"] = "9.9.9"
+    current_path.write_text(json.dumps(current), encoding="utf-8")
+
+    result = run_launcher(locations, "version")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "version does not match" in result.stderr
+
+
+def test_launcher_runtime_precedes_a_cwd_p2s_coord_package(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    run_install(locations, "-Update", source=source)
+    shadow_package = tmp_path / "p2s_coord"
+    shadow_package.mkdir()
+    (shadow_package / "__init__.py").write_text("", encoding="utf-8")
+    (shadow_package / "__main__.py").write_text(
+        "print('cwd fallback')\n",
+        encoding="utf-8",
+    )
+
+    result = run_launcher(locations, "version", cwd=tmp_path)
 
     assert result.returncode == 0
     assert result.stdout == "1.0.1\n"

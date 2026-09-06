@@ -133,18 +133,36 @@ try {
     $Current = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:P2S_CURRENT_PATH | ConvertFrom-Json
     $Runtime = [string]$Current.runtime
     $Python = [string]$Current.python
+    $Version = [string]$Current.version
     if ([string]::IsNullOrWhiteSpace($Runtime)) { throw 'current.json runtime is missing' }
     if ([string]::IsNullOrWhiteSpace($Python)) { throw 'current.json python is missing' }
+    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'current.json version is invalid' }
     if (-not (Test-Path -LiteralPath $Runtime -PathType Container)) {
         throw 'current.json runtime directory does not exist'
     }
     if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
         throw 'current.json python executable does not exist'
     }
+    $SourceRoot = Join-Path $Runtime 'src'
+    $PackageInit = Join-Path $SourceRoot 'p2s_coord\__init__.py'
+    $ProjectPath = Join-Path $Runtime 'pyproject.toml'
+    if (-not (Test-Path -LiteralPath $PackageInit -PathType Leaf)) {
+        throw 'installed runtime package is missing'
+    }
+    if (-not (Test-Path -LiteralPath $ProjectPath -PathType Leaf)) {
+        throw 'installed runtime pyproject.toml is missing'
+    }
+    $ProjectText = Get-Content -Raw -Encoding UTF8 -LiteralPath $ProjectPath
+    $Project = [regex]::Match($ProjectText, '(?ms)^\[project\]\s*(.*?)(?=^\[|\z)')
+    $ProjectVersion = [regex]::Match($Project.Groups[1].Value, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
+    if (-not $ProjectVersion.Success) { throw 'installed runtime project version is invalid' }
+    if ($ProjectVersion.Groups[1].Value -ne $Version) {
+        throw 'current.json version does not match installed runtime'
+    }
     $env:PYTHONDONTWRITEBYTECODE = '1'
-    $env:PYTHONPATH = Join-Path $Runtime 'src'
+    $env:PYTHONPATH = $SourceRoot
     $global:LASTEXITCODE = $null
-    & $Python -B -m p2s_coord @args
+    & $Python -P -B -m p2s_coord @args
     if ($null -eq $LASTEXITCODE) { throw 'Python process did not report an exit code' }
     exit [int]$LASTEXITCODE
 } catch {

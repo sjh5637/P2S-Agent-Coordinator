@@ -85,7 +85,9 @@ function Assert-P2SManifestComponent($Entry, [string]$Label) {
 function Read-P2SManifest([string]$Path) {
     try {
         $Manifest = Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json -AsHashtable
-        if ($Manifest -isnot [Collections.IDictionary]) { throw 'manifest must be an object' }
+        if (-not (Test-P2SExactObjectKeys $Manifest @(
+            'schemaVersion', 'packageVersion', 'installationId', 'components'
+        ))) { throw 'manifest must contain exactly the required top-level fields' }
         $Guid = [guid]::Empty
         if ($Manifest.schemaVersion -isnot [long] -or $Manifest.schemaVersion -ne 1 -or
             $Manifest.packageVersion -isnot [string] -or

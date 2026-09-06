@@ -69,6 +69,7 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
         "schema-string",
         "blank-version",
         "non-string-installation-id",
+        "manifest-extra-key",
         "components-null",
         "components-extra-key",
         "component-string",
@@ -111,6 +112,8 @@ def test_manifest_rejects_malformed_component_schema(
         data["packageVersion"] = " "
     elif malformation == "non-string-installation-id":
         data["installationId"] = 1
+    elif malformation == "manifest-extra-key":
+        data["unexpected"] = True
     elif malformation == "components-null":
         data["components"] = None
     elif malformation == "components-extra-key":

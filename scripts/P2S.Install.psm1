@@ -120,7 +120,7 @@ function New-P2SInstallationStage {
     New-Item -ItemType Directory -Path $StagedBin | Out-Null
     $LauncherText = @'
 @echo off
-setlocal
+setlocal DisableDelayedExpansion
 set "PYTHONDONTWRITEBYTECODE=1"
 set "PYTHONPATH="
 set "P2S_PYTHON_RELATIVE="

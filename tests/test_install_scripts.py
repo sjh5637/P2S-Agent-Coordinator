@@ -12,6 +12,10 @@ import pytest
 ROOT = Path(__file__).parents[1]
 PWSH = "pwsh"
 WINDOWS_POWERSHELL = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+DELAYED_EXPANSION_ARGUMENTS = [
+    ("hello!world",),
+    ("left!right", "two ! marks ! stay", 'say "wow!" now'),
+]
 
 
 def run_ps(
@@ -140,6 +144,7 @@ def run_cmd_script(
     script: Path,
     *arguments: str,
     code_page: int | None = None,
+    delayed_expansion: bool = False,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     command = subprocess.list2cmdline([
@@ -148,7 +153,11 @@ def run_cmd_script(
     ])
     if code_page is not None:
         command = f"chcp {code_page}>nul & {command}"
-    cmd_prefix = subprocess.list2cmdline(["cmd.exe", "/d", "/s", "/c"])
+    cmd_arguments = ["cmd.exe", "/d"]
+    if delayed_expansion:
+        cmd_arguments.append("/v:on")
+    cmd_arguments.extend(["/s", "/c"])
+    cmd_prefix = subprocess.list2cmdline(cmd_arguments)
     return subprocess.run(
         f"{cmd_prefix} {command}",
         capture_output=True,
@@ -163,12 +172,14 @@ def run_launcher_cmd(
     locations: InstallRoots,
     *arguments: str,
     code_page: int | None = None,
+    delayed_expansion: bool = False,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return run_cmd_script(
         locations.install / "bin" / "p2s-coord.cmd",
         *arguments,
         code_page=code_page,
+        delayed_expansion=delayed_expansion,
         env=env,
     )
 
@@ -219,6 +230,35 @@ def test_normal_cmd_harness_preserves_exact_argv(tmp_path: Path, arguments: tupl
     )
 
     result = run_cmd_script(control, *arguments, code_page=949)
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == list(arguments)
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("arguments", DELAYED_EXPANSION_ARGUMENTS)
+def test_normal_cmd_control_preserves_bangs_with_delayed_expansion(
+    tmp_path: Path,
+    arguments: tuple[str, ...],
+):
+    capture = tmp_path / "capture.py"
+    capture.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="ascii",
+    )
+    control = tmp_path / "control-delayed-expansion.cmd"
+    control.write_text(
+        "@setlocal DisableDelayedExpansion\n"
+        f'@"{sys.executable}" "{capture}" %*\n',
+        encoding="ascii",
+    )
+
+    result = run_cmd_script(
+        control,
+        *arguments,
+        code_page=949,
+        delayed_expansion=True,
+    )
 
     assert result.returncode == 0
     assert json.loads(result.stdout) == list(arguments)
@@ -326,6 +366,30 @@ def test_installed_launcher_preserves_exact_argv(tmp_path: Path, arguments: tupl
     run_install(locations, "-Update", source=source)
 
     result = run_launcher_cmd(locations, "capture-argv", *arguments, code_page=949)
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == list(arguments)
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("arguments", DELAYED_EXPANSION_ARGUMENTS)
+def test_installed_launcher_preserves_bangs_with_delayed_expansion(
+    tmp_path: Path,
+    arguments: tuple[str, ...],
+):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    add_argv_capture_command(source)
+    run_install(locations, "-Update", source=source)
+
+    result = run_launcher_cmd(
+        locations,
+        "capture-argv",
+        *arguments,
+        code_page=949,
+        delayed_expansion=True,
+    )
 
     assert result.returncode == 0
     assert json.loads(result.stdout) == list(arguments)

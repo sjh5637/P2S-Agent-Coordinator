@@ -146,7 +146,7 @@ def test_manifest_rejects_malformed_component_schema(
         data["components"]["claudeSkills"][0]["unexpected"] = True
     elif malformation == "skill-non-string-path":
         data["components"]["claudeSkills"][0]["path"] = None
-    else:
+    elif malformation == "skill-non-string-hash":
         data["components"]["claudeSkills"][0]["payloadHash"] = 42
     serialized: object = data
     if malformation == "manifest-singleton-array":
@@ -159,6 +159,8 @@ def test_manifest_rejects_malformed_component_schema(
 
     assert result.returncode != 0
     assert "manifest" in result.stderr.lower()
+    if malformation in {"manifest-singleton-array", "manifest-nested-array"}:
+        assert "top-level fields" in result.stderr.lower()
 
 
 def test_hash_is_independent_of_creation_order_and_root(tmp_path: Path):

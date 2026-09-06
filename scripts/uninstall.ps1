@@ -5,8 +5,11 @@ param(
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
     [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination",
     [Parameter(DontShow)][ValidateSet(
-        'CodexPlugin', 'InstallManifest', 'InstallManifestRestoreCollision'
-    )][string]$TestFailurePoint
+        'CodexPlugin', 'InstallManifest', 'InstallManifestRestoreCollision',
+        'InstallManifestRestoreDirectoryCollision',
+        'InstallManifestRestoreJunctionCollision'
+    )][string]$TestFailurePoint,
+    [Parameter(DontShow)][string]$TestCollisionTarget
 )
 
 Set-StrictMode -Version Latest
@@ -23,6 +26,22 @@ function Test-P2SSamePath([string]$Left, [string]$Right) {
 
 function Remove-P2SValidatedPath([string]$Path, [string]$Label) {
     try {
+        if ($TestFailurePoint -in @(
+            'InstallManifestRestoreDirectoryCollision',
+            'InstallManifestRestoreJunctionCollision'
+        ) -and $Label -eq 'install manifest') {
+            if ($TestFailurePoint -eq 'InstallManifestRestoreDirectoryCollision') {
+                [IO.Directory]::CreateDirectory($ManifestPath) | Out-Null
+                [IO.File]::WriteAllText(
+                    (Join-Path $ManifestPath 'foreign.txt'),
+                    'preserve',
+                    [Text.UTF8Encoding]::new($false)
+                )
+            } else {
+                New-Item -ItemType Junction -Path $ManifestPath -Target $TestCollisionTarget | Out-Null
+            }
+            throw [IO.IOException]::new('injected filesystem failure')
+        }
         if ($TestFailurePoint -eq 'InstallManifestRestoreCollision' -and
             $Label -eq 'install manifest') {
             [IO.File]::WriteAllText(
@@ -78,7 +97,7 @@ function Remove-P2SMetadata(
     try {
         foreach ($Entry in $Entries) {
             try {
-                Move-Item -LiteralPath $Entry.path -Destination $Entry.staged
+                [IO.File]::Move($Entry.path, $Entry.staged)
                 $Entry.moved = $true
             } catch {
                 throw "Failed to stage $($Entry.label) at $($Entry.path): $($_.Exception.Message)"
@@ -96,7 +115,7 @@ function Remove-P2SMetadata(
             if (-not $Entry.moved) { continue }
             try {
                 if ($null -ne (Get-Item -LiteralPath $Entry.staged -Force -ErrorAction SilentlyContinue)) {
-                    Move-Item -LiteralPath $Entry.staged -Destination $Entry.path
+                    [IO.File]::Move($Entry.staged, $Entry.path)
                 } else {
                     $Bytes = [byte[]]$Entry.bytes
                     $Stream = [IO.File]::Open(

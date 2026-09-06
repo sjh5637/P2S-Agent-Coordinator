@@ -673,6 +673,48 @@ def test_uninstall_restoration_never_overwrites_recreated_metadata_path(
     assert "Uninstalled P2S Agent Coordinator" not in result.stdout
 
 
+@pytest.mark.parametrize("collision_kind", ["directory", "junction"])
+def test_uninstall_restoration_rejects_metadata_directory_collisions(
+    tmp_path: Path, collision_kind: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    manifest_path = locations.install / "install-manifest.json"
+    current_before = current_path.read_bytes()
+    manifest_before = manifest_path.read_bytes()
+    junction_target = tmp_path / "foreign-junction-target"
+    junction_target.mkdir()
+    (junction_target / "foreign.txt").write_text("preserve", encoding="utf-8")
+    failure_point = (
+        "InstallManifestRestoreDirectoryCollision"
+        if collision_kind == "directory"
+        else "InstallManifestRestoreJunctionCollision"
+    )
+
+    result = run_uninstall(
+        locations,
+        "-TestFailurePoint",
+        failure_point,
+        "-TestCollisionTarget",
+        str(junction_target),
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "metadata restoration failed" in result.stderr
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+    assert current_path.read_bytes() == current_before
+    assert manifest_path.is_dir()
+    if collision_kind == "junction":
+        assert manifest_path.is_junction()
+    assert (manifest_path / "foreign.txt").read_text(encoding="utf-8") == "preserve"
+    assert {path.name for path in manifest_path.iterdir()} == {"foreign.txt"}
+    staged = list(locations.install.glob(".p2s-uninstall-*-install-manifest.json"))
+    assert len(staged) == 1
+    assert staged[0].read_bytes() == manifest_before
+
+
 def test_uninstall_restores_metadata_when_install_root_prune_is_blocked(
     tmp_path: Path,
 ) -> None:

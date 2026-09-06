@@ -422,6 +422,72 @@ def test_uninstall_refuses_missing_manifest_and_repeated_uninstall(tmp_path: Pat
     assert sentinel.read_text(encoding="utf-8") == "preserve"
 
 
+@pytest.mark.parametrize("metadata_name", ["install-manifest.json", "current.json"])
+def test_uninstall_rejects_reparse_metadata_before_mutation(
+    tmp_path: Path, metadata_name: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    metadata_path = locations.install / metadata_name
+    external_path = tmp_path / f"external-{metadata_name}"
+    metadata_path.replace(external_path)
+    try:
+        metadata_path.symlink_to(external_path)
+    except OSError as error:
+        external_path.replace(metadata_path)
+        pytest.skip(f"host cannot create a file symlink: {error}")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "link" in result.stderr.lower() or "reparse" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+    assert metadata_path.is_symlink()
+    assert external_path.is_file()
+
+
+def test_uninstall_preserves_both_metadata_files_when_manifest_is_locked(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    manifest_path = locations.install / "install-manifest.json"
+    current_before = current_path.read_bytes()
+    manifest_before = manifest_path.read_bytes()
+
+    with manifest_path.open("rb"):
+        result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+    assert current_path.read_bytes() == current_before
+    assert manifest_path.read_bytes() == manifest_before
+
+
+def test_uninstall_restores_both_metadata_files_when_staged_delete_fails(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    manifest_path = locations.install / "install-manifest.json"
+    current_before = current_path.read_bytes()
+    manifest_before = manifest_path.read_bytes()
+
+    result = run_uninstall(
+        locations, "-TestFailurePoint", "InstallManifest", check=False
+    )
+
+    assert result.returncode != 0
+    assert "injected filesystem failure" in result.stderr
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+    assert current_path.read_bytes() == current_before
+    assert manifest_path.read_bytes() == manifest_before
+    assert list(locations.install.glob(".p2s-uninstall-*.json")) == []
+
+
 def test_uninstall_deletes_only_manifest_listed_skills(tmp_path: Path) -> None:
     locations = roots(tmp_path)
     run_install(locations)

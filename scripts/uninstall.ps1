@@ -4,7 +4,7 @@ param(
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
     [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination",
-    [Parameter(DontShow)][ValidateSet('CodexPlugin')][string]$TestFailurePoint
+    [Parameter(DontShow)][ValidateSet('CodexPlugin', 'InstallManifest')][string]$TestFailurePoint
 )
 
 Set-StrictMode -Version Latest
@@ -21,12 +21,83 @@ function Test-P2SSamePath([string]$Left, [string]$Right) {
 
 function Remove-P2SValidatedPath([string]$Path, [string]$Label) {
     try {
-        if ($TestFailurePoint -eq 'CodexPlugin' -and $Label -eq 'Codex plugin') {
+        if (($TestFailurePoint -eq 'CodexPlugin' -and $Label -eq 'Codex plugin') -or
+            ($TestFailurePoint -eq 'InstallManifest' -and $Label -eq 'install manifest')) {
             throw [IO.IOException]::new('injected filesystem failure')
         }
         Remove-Item -LiteralPath $Path -Recurse -Force
     } catch {
         throw "Failed to remove $Label at ${Path}: $($_.Exception.Message)"
+    }
+}
+
+function Assert-P2SRegularMetadataFile([string]$Path, [string]$Label) {
+    $Item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+    if ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "$Label must not be a link or reparse point: $Path"
+    }
+    if ($Item.PSIsContainer) { throw "$Label is not a file: $Path" }
+}
+
+function Assert-P2SMetadataAvailable([string[]]$Paths) {
+    $Streams = [Collections.Generic.List[IDisposable]]::new()
+    try {
+        foreach ($Path in $Paths) {
+            $Streams.Add([IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None))
+        }
+    } catch {
+        throw "P2S metadata is in use; refusing to uninstall: $($_.Exception.Message)"
+    } finally {
+        foreach ($Stream in $Streams) { $Stream.Dispose() }
+    }
+}
+
+function Remove-P2SMetadata([hashtable[]]$Entries, [string]$OwnedRoot) {
+    $Nonce = [guid]::NewGuid().ToString('N')
+    foreach ($Entry in $Entries) {
+        $Entry.staged = Assert-P2SChildPath (
+            Join-Path $OwnedRoot ".p2s-uninstall-$Nonce-$($Entry.name)"
+        ) $OwnedRoot 'staged uninstall metadata'
+        $Entry.moved = $false
+        if ($null -ne (Get-Item -LiteralPath $Entry.staged -Force -ErrorAction SilentlyContinue)) {
+            throw "Refusing to overwrite staged uninstall metadata: $($Entry.staged)"
+        }
+    }
+
+    try {
+        foreach ($Entry in $Entries) {
+            try {
+                Move-Item -LiteralPath $Entry.path -Destination $Entry.staged
+                $Entry.moved = $true
+            } catch {
+                throw "Failed to stage $($Entry.label) at $($Entry.path): $($_.Exception.Message)"
+            }
+        }
+        foreach ($Entry in $Entries) {
+            Remove-P2SValidatedPath $Entry.staged $Entry.label
+        }
+    } catch {
+        $Failure = $_.Exception.Message
+        $RestoreFailures = [Collections.Generic.List[string]]::new()
+        foreach ($Entry in $Entries) {
+            if (-not $Entry.moved) { continue }
+            try {
+                if ($null -ne (Get-Item -LiteralPath $Entry.path -Force -ErrorAction SilentlyContinue)) {
+                    throw "refusing to overwrite unexpected path $($Entry.path)"
+                }
+                if ($null -ne (Get-Item -LiteralPath $Entry.staged -Force -ErrorAction SilentlyContinue)) {
+                    Move-Item -LiteralPath $Entry.staged -Destination $Entry.path
+                } else {
+                    [IO.File]::WriteAllBytes($Entry.path, [byte[]]$Entry.bytes)
+                }
+            } catch {
+                $RestoreFailures.Add("$($Entry.label): $($_.Exception.Message)")
+            }
+        }
+        if ($RestoreFailures.Count) {
+            throw "$Failure; metadata restoration failed: $($RestoreFailures -join '; ')"
+        }
+        throw $Failure
     }
 }
 
@@ -57,12 +128,16 @@ $ManifestPath = Assert-P2SChildPath (Join-Path $InstallRoot 'install-manifest.js
 $CurrentPath = Assert-P2SChildPath (Join-Path $InstallRoot 'current.json') $InstallRoot 'current pointer'
 $VersionsRoot = Assert-P2SChildPath (Join-Path $InstallRoot 'versions') $InstallRoot 'versions'
 $ExpectedLauncher = Assert-P2SChildPath (Join-Path $InstallRoot 'bin') $InstallRoot 'launcher'
-if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+$ManifestItem = Get-Item -LiteralPath $ManifestPath -Force -ErrorAction SilentlyContinue
+if ($null -eq $ManifestItem) {
     if (Test-Path -LiteralPath $InstallRoot) {
         throw "P2S install manifest is missing; refusing to guess what to delete: $ManifestPath"
     }
     throw "P2S installation is already absent; install manifest is missing: $ManifestPath"
 }
+Assert-P2SRegularMetadataFile $ManifestPath 'install manifest'
+$CurrentItem = Get-Item -LiteralPath $CurrentPath -Force -ErrorAction SilentlyContinue
+if ($null -ne $CurrentItem) { Assert-P2SRegularMetadataFile $CurrentPath 'current installation pointer' }
 
 # Phase 1: fully validate the complete manifest inventory before deleting anything.
 $Manifest = Read-P2SManifest $ManifestPath
@@ -101,20 +176,26 @@ foreach ($Left in $ValidatedEntries) {
 foreach ($Validated in $ValidatedEntries) {
     Assert-P2SOwnedDirectory $Validated.path $Manifest.installationId $Validated.entry.payloadHash
 }
-if ((Test-Path -LiteralPath $CurrentPath) -and
-    -not (Test-Path -LiteralPath $CurrentPath -PathType Leaf)) {
-    throw "Current installation pointer is not a file: $CurrentPath"
-}
 
-# Phase 2: commit the bounded removal set. The manifest is retained until all
-# owned component removals and the current pointer have succeeded.
+$MetadataEntries = [Collections.Generic.List[hashtable]]::new()
+if ($null -ne $CurrentItem) {
+    $MetadataEntries.Add(@{
+        name = 'current.json'; label = 'current installation pointer'; path = $CurrentPath
+        bytes = [IO.File]::ReadAllBytes($CurrentPath)
+    })
+}
+$MetadataEntries.Add(@{
+    name = 'install-manifest.json'; label = 'install manifest'; path = $ManifestPath
+    bytes = [IO.File]::ReadAllBytes($ManifestPath)
+})
+Assert-P2SMetadataAvailable @($MetadataEntries | ForEach-Object { $_.path })
+
+# Phase 2: commit the bounded removal set. Diagnostic metadata is removed as a
+# recoverable pair only after all owned component removals have succeeded.
 foreach ($Validated in $ValidatedEntries) {
     Remove-P2SValidatedPath $Validated.path $Validated.label
 }
-if (Test-Path -LiteralPath $CurrentPath -PathType Leaf) {
-    Remove-P2SValidatedPath $CurrentPath 'current installation pointer'
-}
-Remove-P2SValidatedPath $ManifestPath 'install manifest'
+Remove-P2SMetadata @($MetadataEntries) $InstallRoot
 Remove-P2SEmptyDirectory $VersionsRoot 'versions directory'
 Remove-P2SEmptyDirectory $InstallRoot 'InstallRoot'
 

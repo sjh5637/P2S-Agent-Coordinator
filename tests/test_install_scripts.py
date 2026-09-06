@@ -12,8 +12,17 @@ ROOT = Path(__file__).parents[1]
 PWSH = "pwsh"
 
 
-def run_ps(script: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    raw = subprocess.run([PWSH, "-NoProfile", "-File", str(script), *arguments], capture_output=True)
+def run_ps(
+    script: Path,
+    *arguments: str,
+    check: bool = True,
+    cwd: Path | None = None,
+) -> subprocess.CompletedProcess[str]:
+    raw = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script), *arguments],
+        capture_output=True,
+        cwd=cwd,
+    )
     result = subprocess.CompletedProcess(raw.args, raw.returncode,
                                          raw.stdout.decode("utf-8", errors="replace"),
                                          raw.stderr.decode("utf-8", errors="replace"))
@@ -37,8 +46,20 @@ def roots(tmp_path: Path) -> InstallRoots:
     return InstallRoots(tmp_path / "p2s", tmp_path / "claude-skills", tmp_path / "codex-plugin")
 
 
-def run_install(locations: InstallRoots, *arguments: str, source: Path = ROOT, check: bool = True):
-    return run_ps(source / "scripts" / "install.ps1", *locations.arguments(), *arguments, check=check)
+def run_install(
+    locations: InstallRoots,
+    *arguments: str,
+    source: Path = ROOT,
+    check: bool = True,
+    cwd: Path | None = None,
+):
+    return run_ps(
+        source / "scripts" / "install.ps1",
+        *locations.arguments(),
+        *arguments,
+        check=check,
+        cwd=cwd,
+    )
 
 
 def run_uninstall(locations: InstallRoots, *arguments: str, check: bool = True):
@@ -51,6 +72,25 @@ def copy_source_with_version(tmp_path: Path, version: str) -> Path:
     project = source / "pyproject.toml"
     project.write_text(re.sub(r'(?m)^version = "[^"]+"', f'version = "{version}"', project.read_text()), encoding="utf-8")
     return source
+
+
+def add_argv_capture_command(source: Path) -> None:
+    cli = source / "src" / "p2s_coord" / "cli.py"
+    text = cli.read_text(encoding="utf-8")
+    signature = "def main(argv: list[str] | None = None) -> int:\n"
+    capture = (
+        signature
+        + "    if argv and argv[0] == 'capture-argv':\n"
+        + "        print(json.dumps(argv[1:]))\n"
+        + "        return 0\n"
+    )
+    assert signature in text
+    cli.write_text(text.replace(signature, capture, 1), encoding="utf-8")
+    entry = source / "src" / "p2s_coord" / "__main__.py"
+    text = entry.read_text(encoding="utf-8")
+    text = text.replace("from p2s_coord.cli import main\n", "import sys\n\nfrom p2s_coord.cli import main\n")
+    assert "main()" in text
+    entry.write_text(text.replace("main()", "main(sys.argv[1:])"), encoding="utf-8")
 
 
 def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
@@ -133,11 +173,14 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     assert current["python"] == expected
     launcher = (locations.install / "bin" / "p2s-coord.cmd").read_text()
     assert "py -3" not in launcher
+    python_path = locations.install / "bin" / "python-path.txt"
+    assert python_path.read_text(encoding="utf-8").strip() == expected
     selected_python = tmp_path / "selected-python.cmd"
     selected_python.write_text("@echo off\necho selected interpreter\n", encoding="ascii")
     current_path = locations.install / "current.json"
     current["python"] = str(selected_python)
     current_path.write_text(json.dumps(current), encoding="utf-8")
+    python_path.write_text(str(selected_python) + "\n", encoding="utf-8")
 
     result = run_launcher(locations, "version")
 
@@ -146,34 +189,63 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     assert result.stderr == ""
 
 
-def test_launcher_preserves_cli_arguments(tmp_path: Path):
+def test_launcher_rejects_python_path_that_disagrees_with_current_json(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
-    capture_script = tmp_path / "capture args.py"
-    capture_script.write_text(
-        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
-        encoding="utf-8",
-    )
     selected_python = tmp_path / "selected python.cmd"
-    exact_python = subprocess.run(
-        ["py", "-3", "-c", "import sys;print(sys.executable)"],
-        capture_output=True, text=True, check=True,
-    ).stdout.strip()
-    selected_python.write_text(
-        f'@echo off\n"{exact_python}" "{capture_script}" %*\n',
-        encoding="ascii",
-    )
+    selected_python.write_text("@echo off\necho wrong interpreter\n", encoding="ascii")
     current_path = locations.install / "current.json"
     current = json.loads(current_path.read_text(encoding="utf-8"))
     current["python"] = str(selected_python)
     current_path.write_text(json.dumps(current), encoding="utf-8")
-    arguments = ("plain", "two words", "owner's", "rock & roll")
 
-    result = run_launcher(locations, *arguments)
+    result = run_launcher(locations, "version")
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "exact interpreter" in result.stderr
+
+
+@pytest.mark.parametrize("arguments", [
+    ("one", "", "three"),
+    ('say "hello"',),
+    ("C:\\Program Files\\P2S Folder\\",),
+    ("owner's 설치 & tools",),
+])
+def test_installed_launcher_preserves_exact_argv(tmp_path: Path, arguments: tuple[str, ...]):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    add_argv_capture_command(source)
+    run_install(locations, "-Update", source=source)
+
+    result = run_launcher(locations, "capture-argv", *arguments)
 
     assert result.returncode == 0
-    assert json.loads(result.stdout)[-len(arguments):] == list(arguments)
+    assert json.loads(result.stdout) == list(arguments)
     assert result.stderr == ""
+
+
+def test_update_rejects_invalid_staged_runtime_despite_cwd_shadow(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    before = snapshot_owned_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    (source / "src" / "p2s_coord" / "__main__.py").write_text(
+        "raise RuntimeError('broken staged runtime')\n",
+        encoding="utf-8",
+    )
+    shadow_root = tmp_path / "shadow"
+    shadow_package = shadow_root / "p2s_coord"
+    shadow_package.mkdir(parents=True)
+    (shadow_package / "__init__.py").write_text("", encoding="utf-8")
+    (shadow_package / "__main__.py").write_text("print('1.0.1')\n", encoding="utf-8")
+
+    result = run_install(locations, "-Update", source=source, check=False, cwd=shadow_root)
+
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
+    assert launcher_version(locations) == "1.0.0\n"
 
 
 def test_launcher_update_handles_special_characters_in_install_root(tmp_path: Path):

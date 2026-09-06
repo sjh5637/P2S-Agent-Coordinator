@@ -102,8 +102,10 @@ function New-P2SInstallationStage {
     }
     $PriorPythonPath = $env:PYTHONPATH
     try {
-        $env:PYTHONPATH = Join-Path $StagedRuntime 'src'
-        $RuntimeVersion = & $Python -B -m p2s_coord version
+        $StagedSource = Join-Path $StagedRuntime 'src'
+        $env:PYTHONPATH = $StagedSource
+        $StageProbe = 'import pathlib,runpy,sys; root=pathlib.Path(sys.argv[1]).resolve(); import p2s_coord; origin=pathlib.Path(p2s_coord.__file__).resolve(); origin.is_relative_to(root) or sys.exit("staged package origin mismatch"); sys.argv=["p2s-coord","version"]; runpy.run_module("p2s_coord",run_name="__main__")'
+        $RuntimeVersion = & $Python -P -B -c $StageProbe $StagedSource
         if ($LASTEXITCODE -ne 0 -or $RuntimeVersion -ne $Version) { throw 'Staged runtime version validation failed' }
     } finally { $env:PYTHONPATH = $PriorPythonPath }
     $StagedPlugin = Join-Path $Transaction 'plugin'
@@ -119,59 +121,84 @@ function New-P2SInstallationStage {
     $LauncherText = @'
 @echo off
 setlocal
-set "P2S_CURRENT_PATH=%~dp0..\current.json"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0p2s-coord.ps1" %*
+set "PYTHONDONTWRITEBYTECODE=1"
+set "PYTHONPATH="
+set "P2S_PYTHON="
+set /p "P2S_PYTHON="<"%~dp0python-path.txt"
+if not defined P2S_PYTHON (
+  echo P2S launcher failed: installed Python path is missing 1>&2
+  exit /b 1
+)
+"%P2S_PYTHON%" -P -B "%~dp0p2s-coord.py" "%~dp0..\current.json" %*
 exit /b %ERRORLEVEL%
 '@
-    $LauncherHelperText = @'
-$ErrorActionPreference = 'Stop'
+    $LauncherShimText = @'
+from __future__ import annotations
 
-try {
-    if ([string]::IsNullOrWhiteSpace($env:P2S_CURRENT_PATH)) {
-        throw 'P2S_CURRENT_PATH is missing'
-    }
-    $Current = Get-Content -Raw -Encoding UTF8 -LiteralPath $env:P2S_CURRENT_PATH | ConvertFrom-Json
-    $Runtime = [string]$Current.runtime
-    $Python = [string]$Current.python
-    $Version = [string]$Current.version
-    if ([string]::IsNullOrWhiteSpace($Runtime)) { throw 'current.json runtime is missing' }
-    if ([string]::IsNullOrWhiteSpace($Python)) { throw 'current.json python is missing' }
-    if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'current.json version is invalid' }
-    if (-not (Test-Path -LiteralPath $Runtime -PathType Container)) {
-        throw 'current.json runtime directory does not exist'
-    }
-    if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
-        throw 'current.json python executable does not exist'
-    }
-    $SourceRoot = Join-Path $Runtime 'src'
-    $PackageInit = Join-Path $SourceRoot 'p2s_coord\__init__.py'
-    $ProjectPath = Join-Path $Runtime 'pyproject.toml'
-    if (-not (Test-Path -LiteralPath $PackageInit -PathType Leaf)) {
-        throw 'installed runtime package is missing'
-    }
-    if (-not (Test-Path -LiteralPath $ProjectPath -PathType Leaf)) {
-        throw 'installed runtime pyproject.toml is missing'
-    }
-    $ProjectText = Get-Content -Raw -Encoding UTF8 -LiteralPath $ProjectPath
-    $Project = [regex]::Match($ProjectText, '(?ms)^\[project\]\s*(.*?)(?=^\[|\z)')
-    $ProjectVersion = [regex]::Match($Project.Groups[1].Value, '(?m)^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$')
-    if (-not $ProjectVersion.Success) { throw 'installed runtime project version is invalid' }
-    if ($ProjectVersion.Groups[1].Value -ne $Version) {
-        throw 'current.json version does not match installed runtime'
-    }
-    $env:PYTHONDONTWRITEBYTECODE = '1'
-    $env:PYTHONPATH = $SourceRoot
-    $global:LASTEXITCODE = $null
-    & $Python -P -B -m p2s_coord @args
-    if ($null -eq $LASTEXITCODE) { throw 'Python process did not report an exit code' }
-    exit [int]$LASTEXITCODE
-} catch {
-    [Console]::Error.WriteLine("P2S launcher failed: $($_.Exception.Message)")
-    exit 1
-}
+import json
+import os
+from pathlib import Path
+import sys
+import tomllib
+
+
+def required_text(current: object, name: str) -> str:
+    if not isinstance(current, dict):
+        raise ValueError("current.json must contain an object")
+    value = current.get(name)
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"current.json {name} is missing")
+    return value
+
+
+def main(argv: list[str]) -> int:
+    try:
+        if not argv:
+            raise ValueError("current.json path is missing")
+        current_path = Path(argv[0])
+        current = json.loads(current_path.read_text(encoding="utf-8"))
+        runtime = Path(required_text(current, "runtime"))
+        python = Path(required_text(current, "python"))
+        version = required_text(current, "version")
+        if not runtime.is_dir():
+            raise ValueError("current.json runtime directory does not exist")
+        if not python.is_file():
+            raise ValueError("current.json python executable does not exist")
+        actual_python = os.path.normcase(os.path.realpath(sys.executable))
+        expected_python = os.path.normcase(os.path.realpath(python))
+        if actual_python != expected_python:
+            raise ValueError("current.json python does not match exact interpreter")
+        source_root = (runtime / "src").resolve()
+        package_init = source_root / "p2s_coord" / "__init__.py"
+        project_path = runtime / "pyproject.toml"
+        if not package_init.is_file():
+            raise ValueError("installed runtime package is missing")
+        if not project_path.is_file():
+            raise ValueError("installed runtime pyproject.toml is missing")
+        with project_path.open("rb") as stream:
+            project_version = tomllib.load(stream).get("project", {}).get("version")
+        if project_version != version:
+            raise ValueError("current.json version does not match installed runtime")
+        sys.path.insert(0, str(source_root))
+        import p2s_coord
+        package_file = getattr(p2s_coord, "__file__", None)
+        if package_file is None or not Path(package_file).resolve().is_relative_to(source_root):
+            raise ValueError("imported p2s_coord is outside installed runtime")
+        if p2s_coord.__version__ != version:
+            raise ValueError("imported p2s_coord version does not match current.json")
+        from p2s_coord.cli import main as cli_main
+        return cli_main(argv[1:])
+    except Exception as error:
+        print(f"P2S launcher failed: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
 '@
     $LauncherText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.cmd') -Encoding ascii
-    $LauncherHelperText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.ps1') -Encoding ascii
+    $LauncherShimText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.py') -Encoding ascii
+    $Python | Set-Content -LiteralPath (Join-Path $StagedBin 'python-path.txt') -Encoding utf8NoBOM
     $Components = @{
         runtime = New-P2SStagedComponent $StagedRuntime $RuntimeTarget $InstallationId
         launcher = New-P2SStagedComponent $StagedBin $BinTarget $InstallationId

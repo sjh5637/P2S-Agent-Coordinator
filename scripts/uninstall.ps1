@@ -61,7 +61,9 @@ function Assert-P2SMetadataAvailable([string[]]$Paths) {
     }
 }
 
-function Remove-P2SMetadata([hashtable[]]$Entries, [string]$OwnedRoot) {
+function Remove-P2SMetadata(
+    [hashtable[]]$Entries, [string]$OwnedRoot, [string]$VersionsRoot
+) {
     $Nonce = [guid]::NewGuid().ToString('N')
     foreach ($Entry in $Entries) {
         $Entry.staged = Assert-P2SChildPath (
@@ -85,6 +87,8 @@ function Remove-P2SMetadata([hashtable[]]$Entries, [string]$OwnedRoot) {
         foreach ($Entry in $Entries) {
             Remove-P2SValidatedPath $Entry.staged $Entry.label
         }
+        Remove-P2SEmptyDirectory $VersionsRoot 'versions directory'
+        Remove-P2SEmptyDirectory $OwnedRoot 'InstallRoot'
     } catch {
         $Failure = $_.Exception.Message
         $RestoreFailures = [Collections.Generic.List[string]]::new()
@@ -214,8 +218,6 @@ Assert-P2SMetadataAvailable @($MetadataEntries | ForEach-Object { $_.path })
 foreach ($Validated in $ValidatedEntries) {
     Remove-P2SValidatedPath $Validated.path $Validated.label
 }
-Remove-P2SMetadata @($MetadataEntries) $InstallRoot
-Remove-P2SEmptyDirectory $VersionsRoot 'versions directory'
-Remove-P2SEmptyDirectory $InstallRoot 'InstallRoot'
+Remove-P2SMetadata @($MetadataEntries) $InstallRoot $VersionsRoot
 
 Write-Output 'Uninstalled P2S Agent Coordinator; project records were not touched.'

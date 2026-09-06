@@ -49,9 +49,22 @@ function Write-P2SOwnerMarker([string]$Path, [string]$InstallationId, [string]$P
 function Assert-P2SOwnedDirectory([string]$Path, [string]$InstallationId, [string]$ExpectedHash) {
     $MarkerPath = Join-Path $Path '.p2s-owner.json'
     try {
-        $Marker = Get-Content -Raw -LiteralPath $MarkerPath | ConvertFrom-Json -AsHashtable
-        if ($Marker.schemaVersion -ne 1 -or $Marker.installationId -ne $InstallationId -or
-            $Marker.payloadHash -ne $ExpectedHash -or $ExpectedHash -notmatch '^[a-f0-9]{64}$') {
+        $Marker = Get-Content -Raw -LiteralPath $MarkerPath | ConvertFrom-Json -AsHashtable -NoEnumerate
+        if (-not (Test-P2SExactObjectKeys $Marker @(
+            'schemaVersion', 'installationId', 'payloadHash'
+        ))) { throw 'owner marker must contain exactly the required fields' }
+        $MarkerGuid = [guid]::Empty
+        if ($Marker.schemaVersion -isnot [long] -or $Marker.schemaVersion -ne 1 -or
+            $Marker.installationId -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Marker.installationId) -or
+            -not [guid]::TryParse($Marker.installationId, [ref]$MarkerGuid) -or
+            $MarkerGuid -eq [guid]::Empty -or
+            $Marker.payloadHash -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Marker.payloadHash) -or
+            $Marker.payloadHash -notmatch '^[a-f0-9]{64}$' -or
+            $ExpectedHash -notmatch '^[a-f0-9]{64}$' -or
+            $Marker.installationId -ne $InstallationId -or
+            $Marker.payloadHash -ne $ExpectedHash) {
             throw 'owner marker does not match manifest'
         }
     } catch { throw "Invalid P2S owner marker at ${Path}: $($_.Exception.Message)" }

@@ -1,3 +1,4 @@
+import ctypes
 import json
 import os
 import re
@@ -315,6 +316,60 @@ def test_uninstall_refuses_modified_skill_before_deleting_anything(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
+    "malformation",
+    [
+        "array-wrapped",
+        "null",
+        "scalar",
+        "schema-string",
+        "schema-bool",
+        "schema-float",
+        "unknown-key",
+        "missing-key",
+        "installation-id-type",
+        "payload-hash-type",
+    ],
+)
+def test_uninstall_rejects_malformed_owner_marker_before_mutation(
+    tmp_path: Path, malformation: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    marker_path = locations.codex / ".p2s-owner.json"
+    marker: object = json.loads(marker_path.read_text(encoding="utf-8"))
+    if malformation == "array-wrapped":
+        marker = [marker]
+    elif malformation == "null":
+        marker = None
+    elif malformation == "scalar":
+        marker = "invalid"
+    elif malformation == "schema-string":
+        marker["schemaVersion"] = "1"
+    elif malformation == "schema-bool":
+        marker["schemaVersion"] = True
+    elif malformation == "schema-float":
+        marker["schemaVersion"] = 1.0
+    elif malformation == "unknown-key":
+        marker["unexpected"] = True
+    elif malformation == "missing-key":
+        marker.pop("payloadHash")
+    elif malformation == "installation-id-type":
+        marker["installationId"] = [marker["installationId"]]
+    else:
+        marker["payloadHash"] = [marker["payloadHash"]]
+    marker_path.write_text(json.dumps(marker), encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "owner marker" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+    assert (locations.install / "current.json").exists()
+    assert (locations.install / "install-manifest.json").exists()
+
+
+@pytest.mark.parametrize(
     ("tamper", "message"),
     [
         ("missing-owner", "owner marker"),
@@ -616,6 +671,49 @@ def test_uninstall_restoration_never_overwrites_recreated_metadata_path(
     assert current_path.read_text(encoding="utf-8") == "foreign concurrent metadata"
     assert manifest_path.read_bytes() == manifest_before
     assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+
+
+def test_uninstall_restores_metadata_when_install_root_prune_is_blocked(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    manifest_path = locations.install / "install-manifest.json"
+    current_before = current_path.read_bytes()
+    manifest_before = manifest_path.read_bytes()
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+    ]
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    handle = kernel32.CreateFileW(
+        str(locations.install),
+        0x80000000,
+        0x00000001 | 0x00000002,
+        None,
+        3,
+        0x02000000,
+        None,
+    )
+    assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
+
+    try:
+        result = run_uninstall(locations, check=False)
+    finally:
+        assert kernel32.CloseHandle(handle)
+
+    assert result.returncode != 0
+    assert "InstallRoot" in result.stderr
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
+    assert current_path.read_bytes() == current_before
+    assert manifest_path.read_bytes() == manifest_before
 
 
 def test_uninstall_deletes_only_manifest_listed_skills(tmp_path: Path) -> None:

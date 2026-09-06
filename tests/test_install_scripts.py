@@ -72,6 +72,18 @@ def run_uninstall(locations: InstallRoots, *arguments: str, check: bool = True):
     return run_ps(ROOT / "scripts" / "uninstall.ps1", *locations.arguments(), *arguments, check=check)
 
 
+def make_directory_junction(link: Path, target: Path) -> None:
+    result = subprocess.run(
+        ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+        capture_output=True,
+        text=True,
+        encoding="mbcs",
+        errors="replace",
+    )
+    if result.returncode != 0:
+        pytest.skip(f"host cannot create a directory junction: {result.stderr}")
+
+
 def copy_source_with_version(tmp_path: Path, version: str) -> Path:
     source = tmp_path / ("source-" + version)
     shutil.copytree(ROOT, source, ignore=shutil.ignore_patterns(".git", ".worktrees", "__pycache__", ".pytest_cache"))
@@ -396,6 +408,68 @@ def test_uninstall_rejects_unknown_top_level_manifest_field_before_mutation(
     assert snapshot_owned_install(locations) == before
 
 
+@pytest.mark.parametrize("array_depth", [1, 2])
+def test_uninstall_rejects_array_wrapped_manifest_before_mutation(
+    tmp_path: Path, array_depth: int
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest: object = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for _ in range(array_depth):
+        manifest = [manifest]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "manifest" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+
+
+@pytest.mark.parametrize("junction_parent", ["versions", "codex-parent"])
+def test_uninstall_rejects_component_parent_junction_before_mutation(
+    tmp_path: Path, junction_parent: str
+) -> None:
+    locations = InstallRoots(
+        tmp_path / "p2s",
+        tmp_path / "claude-skills",
+        tmp_path / "codex-plugins" / "p2s-agent-coordination",
+    )
+    run_install(locations)
+    link = locations.install / "versions" if junction_parent == "versions" else locations.codex.parent
+    external = tmp_path / f"external-{junction_parent}"
+    link.replace(external)
+    make_directory_junction(link, external)
+    before = snapshot_owned_install(locations)
+    external_before = {
+        file.relative_to(external).as_posix(): file.read_bytes()
+        for file in external.rglob("*")
+        if file.is_file()
+    }
+
+    try:
+        result = run_uninstall(locations, check=False)
+
+        assert result.returncode != 0
+        assert "link" in result.stderr.lower()
+        assert snapshot_owned_install(locations) == before
+        assert {
+            file.relative_to(external).as_posix(): file.read_bytes()
+            for file in external.rglob("*")
+            if file.is_file()
+        } == external_before
+        assert (locations.install / "current.json").exists()
+        assert (locations.install / "install-manifest.json").exists()
+    finally:
+        if link.is_junction():
+            link.rmdir()
+        if external.exists() and not link.exists():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            external.replace(link)
+
+
 def test_uninstall_preserves_unrelated_files_and_parent_siblings(tmp_path: Path) -> None:
     locations = InstallRoots(
         tmp_path / "p2s",
@@ -522,6 +596,26 @@ def test_uninstall_restores_both_metadata_files_when_staged_delete_fails(
     assert current_path.read_bytes() == current_before
     assert manifest_path.read_bytes() == manifest_before
     assert list(locations.install.glob(".p2s-uninstall-*.json")) == []
+
+
+def test_uninstall_restoration_never_overwrites_recreated_metadata_path(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    current_path = locations.install / "current.json"
+    manifest_path = locations.install / "install-manifest.json"
+    manifest_before = manifest_path.read_bytes()
+
+    result = run_uninstall(
+        locations, "-TestFailurePoint", "InstallManifestRestoreCollision", check=False
+    )
+
+    assert result.returncode != 0
+    assert "metadata restoration failed" in result.stderr
+    assert current_path.read_text(encoding="utf-8") == "foreign concurrent metadata"
+    assert manifest_path.read_bytes() == manifest_before
+    assert "Uninstalled P2S Agent Coordinator" not in result.stdout
 
 
 def test_uninstall_deletes_only_manifest_listed_skills(tmp_path: Path) -> None:

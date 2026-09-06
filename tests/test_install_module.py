@@ -70,6 +70,8 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
         "blank-version",
         "non-string-installation-id",
         "manifest-extra-key",
+        "manifest-singleton-array",
+        "manifest-nested-array",
         "components-null",
         "components-extra-key",
         "component-string",
@@ -146,7 +148,12 @@ def test_manifest_rejects_malformed_component_schema(
         data["components"]["claudeSkills"][0]["path"] = None
     else:
         data["components"]["claudeSkills"][0]["payloadHash"] = 42
-    manifest.write_text(json.dumps(data), encoding="utf-8")
+    serialized: object = data
+    if malformation == "manifest-singleton-array":
+        serialized = [data]
+    elif malformation == "manifest-nested-array":
+        serialized = [[data]]
+    manifest.write_text(json.dumps(serialized), encoding="utf-8")
 
     result = module_command(f"Read-P2SManifest '{manifest}'")
 

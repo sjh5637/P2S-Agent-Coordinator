@@ -4,7 +4,9 @@ param(
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
     [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination",
-    [Parameter(DontShow)][ValidateSet('CodexPlugin', 'InstallManifest')][string]$TestFailurePoint
+    [Parameter(DontShow)][ValidateSet(
+        'CodexPlugin', 'InstallManifest', 'InstallManifestRestoreCollision'
+    )][string]$TestFailurePoint
 )
 
 Set-StrictMode -Version Latest
@@ -21,6 +23,13 @@ function Test-P2SSamePath([string]$Left, [string]$Right) {
 
 function Remove-P2SValidatedPath([string]$Path, [string]$Label) {
     try {
+        if ($TestFailurePoint -eq 'InstallManifestRestoreCollision' -and
+            $Label -eq 'install manifest') {
+            [IO.File]::WriteAllText(
+                $CurrentPath, 'foreign concurrent metadata', [Text.UTF8Encoding]::new($false)
+            )
+            throw [IO.IOException]::new('injected filesystem failure')
+        }
         if (($TestFailurePoint -eq 'CodexPlugin' -and $Label -eq 'Codex plugin') -or
             ($TestFailurePoint -eq 'InstallManifest' -and $Label -eq 'install manifest')) {
             throw [IO.IOException]::new('injected filesystem failure')
@@ -82,13 +91,20 @@ function Remove-P2SMetadata([hashtable[]]$Entries, [string]$OwnedRoot) {
         foreach ($Entry in $Entries) {
             if (-not $Entry.moved) { continue }
             try {
-                if ($null -ne (Get-Item -LiteralPath $Entry.path -Force -ErrorAction SilentlyContinue)) {
-                    throw "refusing to overwrite unexpected path $($Entry.path)"
-                }
                 if ($null -ne (Get-Item -LiteralPath $Entry.staged -Force -ErrorAction SilentlyContinue)) {
                     Move-Item -LiteralPath $Entry.staged -Destination $Entry.path
                 } else {
-                    [IO.File]::WriteAllBytes($Entry.path, [byte[]]$Entry.bytes)
+                    $Bytes = [byte[]]$Entry.bytes
+                    $Stream = [IO.File]::Open(
+                        $Entry.path, [IO.FileMode]::CreateNew,
+                        [IO.FileAccess]::Write, [IO.FileShare]::None
+                    )
+                    try {
+                        $Stream.Write($Bytes, 0, $Bytes.Length)
+                        $Stream.Flush($true)
+                    } finally {
+                        $Stream.Dispose()
+                    }
                 }
             } catch {
                 $RestoreFailures.Add("$($Entry.label): $($_.Exception.Message)")
@@ -128,6 +144,8 @@ $ManifestPath = Assert-P2SChildPath (Join-Path $InstallRoot 'install-manifest.js
 $CurrentPath = Assert-P2SChildPath (Join-Path $InstallRoot 'current.json') $InstallRoot 'current pointer'
 $VersionsRoot = Assert-P2SChildPath (Join-Path $InstallRoot 'versions') $InstallRoot 'versions'
 $ExpectedLauncher = Assert-P2SChildPath (Join-Path $InstallRoot 'bin') $InstallRoot 'launcher'
+$VersionsRoot = Assert-P2SSafeRoot $VersionsRoot 'versions'
+$ExpectedLauncher = Assert-P2SSafeRoot $ExpectedLauncher 'launcher'
 $ManifestItem = Get-Item -LiteralPath $ManifestPath -Force -ErrorAction SilentlyContinue
 if ($null -eq $ManifestItem) {
     if (Test-Path -LiteralPath $InstallRoot) {
@@ -142,6 +160,7 @@ if ($null -ne $CurrentItem) { Assert-P2SRegularMetadataFile $CurrentPath 'curren
 # Phase 1: fully validate the complete manifest inventory before deleting anything.
 $Manifest = Read-P2SManifest $ManifestPath
 $ExpectedRuntime = Assert-P2SChildPath (Join-Path $VersionsRoot $Manifest.packageVersion) $VersionsRoot 'runtime'
+$ExpectedRuntime = Assert-P2SSafeRoot $ExpectedRuntime 'runtime'
 if (-not (Test-P2SSamePath $Manifest.components.launcher.path $ExpectedLauncher) -or
     -not (Test-P2SSamePath $Manifest.components.runtime.path $ExpectedRuntime) -or
     -not (Test-P2SSamePath $Manifest.components.codexPlugin.path $CodexPluginRoot)) {

@@ -123,14 +123,114 @@ function New-P2SInstallationStage {
 setlocal
 set "PYTHONDONTWRITEBYTECODE=1"
 set "PYTHONPATH="
-set "P2S_PYTHON="
-set /p "P2S_PYTHON="<"%~dp0python-path.txt"
-if not defined P2S_PYTHON (
-  echo P2S launcher failed: installed Python path is missing 1>&2
+set "P2S_PYTHON_RELATIVE="
+set /p "P2S_PYTHON_RELATIVE="<"%~dp0python-relative.txt"
+if not defined P2S_PYTHON_RELATIVE (
+  echo P2S launcher failed: installed Python relative path is missing 1>&2
   exit /b 1
 )
-"%P2S_PYTHON%" -P -B "%~dp0p2s-coord.py" "%~dp0..\current.json" %*
-exit /b %ERRORLEVEL%
+:prepare_alias
+set "P2S_PYTHON_ALIAS=p2s-python-%RANDOM%-%RANDOM%-%RANDOM%"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0p2s-coord.ps1" Prepare
+if errorlevel 75 goto prepare_alias
+if errorlevel 1 exit /b %ERRORLEVEL%
+"%TEMP%\%P2S_PYTHON_ALIAS%\%P2S_PYTHON_RELATIVE%" -P -B "%~dp0p2s-coord.py" "%~dp0..\current.json" %*
+set "P2S_EXIT_CODE=%ERRORLEVEL%"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "%~dp0p2s-coord.ps1"
+if errorlevel 1 exit /b %ERRORLEVEL%
+exit /b %P2S_EXIT_CODE%
+'@
+    $LauncherHelperText = @'
+[CmdletBinding()]
+param([ValidateSet('Prepare', 'Cleanup')][string]$Action = 'Cleanup')
+
+$ErrorActionPreference = 'Stop'
+
+function Assert-P2SPythonAlias([string]$AliasPath, [string]$ExpectedTarget) {
+    $Alias = Get-Item -LiteralPath $AliasPath -Force
+    if (-not ($Alias.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $Alias.LinkType -ne 'Junction') {
+        throw 'Python alias is not a junction'
+    }
+    $AliasTargets = @($Alias.Target)
+    if ($AliasTargets.Count -ne 1 -or [string]::IsNullOrWhiteSpace([string]$AliasTargets[0])) {
+        throw 'Python alias target is invalid'
+    }
+    $AliasTarget = [IO.Path]::GetFullPath([string]$AliasTargets[0]).TrimEnd('\')
+    if (-not [string]::Equals($AliasTarget, $ExpectedTarget, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Python alias target does not match installed Python target'
+    }
+}
+
+try {
+    $AliasName = $env:P2S_PYTHON_ALIAS
+    if ($AliasName -cnotmatch '^p2s-python-[0-9]+-[0-9]+-[0-9]+$') {
+        throw 'invalid Python alias name'
+    }
+    $Temp = [string]$env:TEMP
+    if ([string]::IsNullOrWhiteSpace($Temp) -or $Temp -notmatch '^[A-Za-z]:\\' -or
+        -not (Test-Path -LiteralPath $Temp -PathType Container)) {
+        throw 'invalid temporary directory'
+    }
+    $TempRoot = [IO.Path]::GetFullPath($Temp).TrimEnd('\') + '\'
+    $AliasPath = [IO.Path]::GetFullPath((Join-Path $TempRoot $AliasName))
+    if (-not $AliasPath.StartsWith($TempRoot, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'invalid Python alias path'
+    }
+    $ExistingAlias = Get-Item -LiteralPath $AliasPath -Force -ErrorAction SilentlyContinue
+    if ($Action -eq 'Prepare' -and $null -ne $ExistingAlias) { exit 75 }
+    $PythonRelative = (Get-Content -Raw -Encoding ascii -LiteralPath (Join-Path $PSScriptRoot 'python-relative.txt')).TrimEnd([char]13, [char]10)
+    $RelativeParts = @($PythonRelative -split '\\')
+    if ($PythonRelative -notmatch '^[A-Za-z0-9._-]+(?:\\[A-Za-z0-9._-]+)*$' -or
+        @($RelativeParts | Where-Object { $_ -eq '.' -or $_ -eq '..' }).Count -ne 0) {
+        throw 'installed Python relative path is invalid'
+    }
+    $PythonTarget = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'python-target.txt')).TrimEnd([char]13, [char]10)
+    $Python = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot 'python-path.txt')).TrimEnd([char]13, [char]10)
+    if ([string]::IsNullOrWhiteSpace($PythonTarget) -or $PythonTarget -notmatch '^[A-Za-z]:\\' -or
+        [string]::IsNullOrWhiteSpace($Python) -or $Python -notmatch '^[A-Za-z]:\\') {
+        throw 'installed Python path is invalid'
+    }
+    $PythonTargetFull = [IO.Path]::GetFullPath($PythonTarget).TrimEnd('\')
+    $PythonFull = [IO.Path]::GetFullPath($Python)
+    $PythonCandidate = [IO.Path]::GetFullPath((Join-Path $PythonTargetFull $PythonRelative))
+    $PythonTargetRoot = $PythonTargetFull + '\'
+    if (-not (Test-Path -LiteralPath $PythonTargetFull -PathType Container) -or
+        -not (Test-Path -LiteralPath $PythonFull -PathType Leaf) -or
+        -not $PythonCandidate.StartsWith($PythonTargetRoot, [StringComparison]::OrdinalIgnoreCase) -or
+        -not [string]::Equals($PythonCandidate, $PythonFull, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'installed Python relative path or target is invalid'
+    }
+    $Current = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\current.json') | ConvertFrom-Json
+    $CurrentPython = [string]$Current.python
+    if ([string]::IsNullOrWhiteSpace($CurrentPython) -or $CurrentPython -notmatch '^[A-Za-z]:\\') {
+        throw 'current.json python is missing or invalid'
+    }
+    $CurrentPythonFull = [IO.Path]::GetFullPath($CurrentPython)
+    if (-not (Test-Path -LiteralPath $CurrentPythonFull -PathType Leaf)) {
+        throw 'current.json python executable does not exist'
+    }
+    if (-not [string]::Equals($CurrentPythonFull, $PythonFull, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'current.json python does not match exact interpreter metadata'
+    }
+    if ($Action -eq 'Cleanup') {
+        if ($null -eq $ExistingAlias) { exit 0 }
+        Assert-P2SPythonAlias $AliasPath $PythonTargetFull
+        [IO.Directory]::Delete($AliasPath)
+        exit 0
+    }
+    try {
+        New-Item -ItemType Junction -Path $AliasPath -Target $PythonTargetFull | Out-Null
+    } catch {
+        if ($null -ne (Get-Item -LiteralPath $AliasPath -Force -ErrorAction SilentlyContinue)) { exit 75 }
+        throw
+    }
+    Assert-P2SPythonAlias $AliasPath $PythonTargetFull
+    exit 0
+} catch {
+    [Console]::Error.WriteLine("P2S launcher failed: $($_.Exception.Message)")
+    exit 1
+}
 '@
     $LauncherShimText = @'
 from __future__ import annotations
@@ -156,6 +256,7 @@ def main(argv: list[str]) -> int:
         if not argv:
             raise ValueError("current.json path is missing")
         current_path = Path(argv[0])
+        user_argv = argv[1:]
         current = json.loads(current_path.read_text(encoding="utf-8"))
         runtime = Path(required_text(current, "runtime"))
         python = Path(required_text(current, "python"))
@@ -187,7 +288,7 @@ def main(argv: list[str]) -> int:
         if p2s_coord.__version__ != version:
             raise ValueError("imported p2s_coord version does not match current.json")
         from p2s_coord.cli import main as cli_main
-        return cli_main(argv[1:])
+        return cli_main(user_argv)
     except Exception as error:
         print(f"P2S launcher failed: {error}", file=sys.stderr)
         return 1
@@ -197,8 +298,23 @@ if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
 '@
     $LauncherText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.cmd') -Encoding ascii
+    $LauncherHelperText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.ps1') -Encoding ascii
     $LauncherShimText | Set-Content -LiteralPath (Join-Path $StagedBin 'p2s-coord.py') -Encoding ascii
     $Python | Set-Content -LiteralPath (Join-Path $StagedBin 'python-path.txt') -Encoding utf8NoBOM
+    $PythonDirectory = Split-Path -Parent $Python
+    $PythonParent = Split-Path -Parent $PythonDirectory
+    if (Test-Path -LiteralPath (Join-Path $PythonParent 'pyvenv.cfg') -PathType Leaf) {
+        $PythonTarget = $PythonParent
+        $PythonRelative = Join-Path ([IO.Path]::GetFileName($PythonDirectory)) ([IO.Path]::GetFileName($Python))
+    } else {
+        $PythonTarget = $PythonDirectory
+        $PythonRelative = [IO.Path]::GetFileName($Python)
+    }
+    if ($PythonRelative -notmatch '^[A-Za-z0-9._-]+(?:\\[A-Za-z0-9._-]+)*$') {
+        throw 'Python executable relative path must contain only ASCII-safe path components'
+    }
+    $PythonTarget | Set-Content -LiteralPath (Join-Path $StagedBin 'python-target.txt') -Encoding utf8NoBOM
+    $PythonRelative | Set-Content -LiteralPath (Join-Path $StagedBin 'python-relative.txt') -Encoding ascii
     $Components = @{
         runtime = New-P2SStagedComponent $StagedRuntime $RuntimeTarget $InstallationId
         launcher = New-P2SStagedComponent $StagedBin $BinTarget $InstallationId

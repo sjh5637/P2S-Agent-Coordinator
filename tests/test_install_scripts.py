@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).parents[1]
 PWSH = "pwsh"
+WINDOWS_POWERSHELL = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
 
 
 def run_ps(
@@ -93,6 +95,27 @@ def add_argv_capture_command(source: Path) -> None:
     entry.write_text(text.replace("main()", "main(sys.argv[1:])"), encoding="utf-8")
 
 
+def add_launcher_test_commands(source: Path) -> None:
+    cli = source / "src" / "p2s_coord" / "cli.py"
+    text = cli.read_text(encoding="utf-8")
+    assert "import json\n" in text
+    text = text.replace("import json\n", "import json\nimport os\n", 1)
+    signature = "def main(argv: list[str] | None = None) -> int:\n"
+    commands = (
+        signature
+        + "    if argv == ['exit-23']:\n"
+        + "        return 23\n"
+        + "    if argv == ['break-cleanup']:\n"
+        + "        alias = Path(os.environ['TEMP']) / os.environ['P2S_PYTHON_ALIAS']\n"
+        + "        alias.rmdir()\n"
+        + "        alias.mkdir()\n"
+        + "        (alias / 'sentinel').write_text('preserve', encoding='ascii')\n"
+        + "        return 0\n"
+    )
+    assert signature in text
+    cli.write_text(text.replace(signature, commands, 1), encoding="utf-8")
+
+
 def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
     return {f"{name}/{file.relative_to(path).as_posix()}": file.read_bytes()
             for name, path in (("install", locations.install), ("claude", locations.claude), ("codex", locations.codex))
@@ -111,6 +134,95 @@ def run_launcher(
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(locations.install / "bin" / "p2s-coord.cmd"), *arguments],
                           capture_output=True, text=True, encoding="mbcs", errors="replace", cwd=cwd)
+
+
+def run_cmd_script(
+    script: Path,
+    *arguments: str,
+    code_page: int | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    command = subprocess.list2cmdline([
+        str(script),
+        *arguments,
+    ])
+    if code_page is not None:
+        command = f"chcp {code_page}>nul & {command}"
+    cmd_prefix = subprocess.list2cmdline(["cmd.exe", "/d", "/s", "/c"])
+    return subprocess.run(
+        f"{cmd_prefix} {command}",
+        capture_output=True,
+        text=True,
+        encoding="mbcs",
+        errors="replace",
+        env=env,
+    )
+
+
+def run_launcher_cmd(
+    locations: InstallRoots,
+    *arguments: str,
+    code_page: int | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return run_cmd_script(
+        locations.install / "bin" / "p2s-coord.cmd",
+        *arguments,
+        code_page=code_page,
+        env=env,
+    )
+
+
+def run_launcher_helper(
+    locations: InstallRoots,
+    action: str,
+    *,
+    alias_name: str,
+    temp: Path,
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env.update(P2S_PYTHON_ALIAS=alias_name, TEMP=str(temp), TMP=str(temp))
+    return subprocess.run(
+        [
+            str(WINDOWS_POWERSHELL),
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(locations.install / "bin" / "p2s-coord.ps1"),
+            action,
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+    )
+
+
+@pytest.mark.parametrize("arguments", [
+    ("one", "", "three"),
+    ('say "hello"',),
+    ("C:\\Program Files\\P2S Folder\\",),
+    ("owner's \uC124\uCE58 & tools",),
+])
+def test_normal_cmd_harness_preserves_exact_argv(tmp_path: Path, arguments: tuple[str, ...]):
+    capture = tmp_path / "capture.py"
+    capture.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\n",
+        encoding="ascii",
+    )
+    control = tmp_path / "control.cmd"
+    control.write_text(
+        f'@"{sys.executable}" "{capture}" %*\n',
+        encoding="ascii",
+    )
+
+    result = run_cmd_script(control, *arguments, code_page=949)
+
+    assert result.returncode == 0
+    assert json.loads(result.stdout) == list(arguments)
+    assert result.stderr == ""
 
 
 def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> None:
@@ -175,17 +287,11 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     assert "py -3" not in launcher
     python_path = locations.install / "bin" / "python-path.txt"
     assert python_path.read_text(encoding="utf-8").strip() == expected
-    selected_python = tmp_path / "selected-python.cmd"
-    selected_python.write_text("@echo off\necho selected interpreter\n", encoding="ascii")
-    current_path = locations.install / "current.json"
-    current["python"] = str(selected_python)
-    current_path.write_text(json.dumps(current), encoding="utf-8")
-    python_path.write_text(str(selected_python) + "\n", encoding="utf-8")
 
     result = run_launcher(locations, "version")
 
     assert result.returncode == 0
-    assert result.stdout == "selected interpreter\n"
+    assert result.stdout == "1.0.0\n"
     assert result.stderr == ""
 
 
@@ -219,11 +325,268 @@ def test_installed_launcher_preserves_exact_argv(tmp_path: Path, arguments: tupl
     add_argv_capture_command(source)
     run_install(locations, "-Update", source=source)
 
-    result = run_launcher(locations, "capture-argv", *arguments)
+    result = run_launcher_cmd(locations, "capture-argv", *arguments, code_page=949)
 
     assert result.returncode == 0
     assert json.loads(result.stdout) == list(arguments)
     assert result.stderr == ""
+
+
+def test_launcher_supports_unicode_python_path_under_cp949(tmp_path: Path):
+    unicode_venv = tmp_path / "설치 python"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(unicode_venv)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    exact_python = unicode_venv / "Scripts" / "python.exe"
+    python_launcher = tmp_path / "unicode-python-launcher.ps1"
+    escaped_python = str(exact_python).replace("'", "''")
+    python_launcher.write_text(
+        f"$Python = '{escaped_python}'\n"
+        "$PythonArguments = @($args | Select-Object -Skip 1)\n"
+        "& $Python @PythonArguments\n"
+        "exit $LASTEXITCODE\n",
+        encoding="utf-8",
+    )
+    locations = roots(tmp_path)
+    run_install(locations, "-PythonLauncher", str(python_launcher))
+    current = json.loads((locations.install / "current.json").read_text(encoding="utf-8"))
+    assert Path(current["python"]).resolve() == exact_python.resolve()
+
+    result = run_launcher_cmd(locations, "version", code_page=949)
+
+    assert result.returncode == 0
+    assert result.stdout == "1.0.0\n"
+    assert result.stderr == ""
+
+
+def test_launcher_helper_creates_verified_alias_and_cleanup_removes_only_alias(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    current = json.loads((locations.install / "current.json").read_text(encoding="utf-8"))
+    target = Path((locations.install / "bin" / "python-target.txt").read_text(encoding="utf-8").strip())
+    relative_text = (locations.install / "bin" / "python-relative.txt").read_text(encoding="ascii").strip()
+    relative = Path(relative_text)
+    assert relative_text
+    assert all(part not in (".", "..") and part.isascii() for part in relative.parts)
+    assert (target / relative).resolve() == Path(current["python"]).resolve()
+    temp = tmp_path / "helper-temp"
+    temp.mkdir()
+    alias_name = "p2s-python-101-202-303"
+    alias = temp / alias_name
+
+    prepare = run_launcher_helper(locations, "Prepare", alias_name=alias_name, temp=temp)
+
+    assert prepare.returncode == 0, prepare.stderr
+    assert alias.is_dir()
+    assert (alias / relative).resolve() == Path(current["python"]).resolve()
+    cleanup = run_launcher_helper(locations, "Cleanup", alias_name=alias_name, temp=temp)
+    assert cleanup.returncode == 0, cleanup.stderr
+    assert not alias.exists()
+    assert target.is_dir()
+    assert Path(current["python"]).is_file()
+
+
+def test_launcher_helper_retries_collision_without_deleting_existing_path(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    temp = tmp_path / "collision-temp"
+    alias = temp / "p2s-python-11-22-33"
+    alias.mkdir(parents=True)
+    sentinel = alias / "sentinel"
+    sentinel.write_text("preserve", encoding="ascii")
+
+    result = run_launcher_helper(locations, "Prepare", alias_name=alias.name, temp=temp)
+
+    assert result.returncode == 75
+    assert sentinel.read_text(encoding="ascii") == "preserve"
+
+
+@pytest.mark.parametrize("alias_name", [
+    "p2s-python-1-2",
+    "p2s-python-1-2-3\\..\\outside",
+    "P2S-PYTHON-1-2-3",
+    "p2s-python-1-2-3.txt",
+])
+def test_launcher_helper_rejects_non_strict_alias_names(tmp_path: Path, alias_name: str):
+    locations = roots(tmp_path)
+    run_install(locations)
+    temp = tmp_path / "strict-temp"
+    temp.mkdir()
+
+    result = run_launcher_helper(locations, "Prepare", alias_name=alias_name, temp=temp)
+
+    assert result.returncode != 0
+    assert list(temp.iterdir()) == []
+
+
+def test_launcher_helper_rejects_relative_path_escape(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    fake_root = tmp_path / "fake-python"
+    nested_target = fake_root / "nested"
+    nested_target.mkdir(parents=True)
+    fake_python = fake_root / "python.exe"
+    fake_python.write_bytes(b"not executable")
+    launcher_bin = locations.install / "bin"
+    (launcher_bin / "python-target.txt").write_text(str(nested_target) + "\n", encoding="utf-8")
+    (launcher_bin / "python-path.txt").write_text(str(fake_python) + "\n", encoding="utf-8")
+    (launcher_bin / "python-relative.txt").write_text("..\\python.exe\n", encoding="ascii")
+    temp = tmp_path / "escape-temp"
+    temp.mkdir()
+    alias_name = "p2s-python-44-55-66"
+
+    result = run_launcher_helper(locations, "Prepare", alias_name=alias_name, temp=temp)
+
+    assert result.returncode != 0
+    assert not (temp / alias_name).exists()
+    assert "relative path" in result.stderr
+
+
+def test_launcher_rejects_python_metadata_that_disagrees_with_current_json(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    fake_target = tmp_path / "fake-target"
+    fake_target.mkdir()
+    fake_python = fake_target / "python.cmd"
+    fake_python.write_text("@echo compromised\n", encoding="ascii")
+    launcher_bin = locations.install / "bin"
+    (launcher_bin / "python-target.txt").write_text(str(fake_target) + "\n", encoding="utf-8")
+    (launcher_bin / "python-path.txt").write_text(str(fake_python) + "\n", encoding="utf-8")
+    (launcher_bin / "python-relative.txt").write_text("python.cmd\n", encoding="ascii")
+
+    result = run_launcher_cmd(locations, "version", code_page=949)
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "current.json" in result.stderr
+
+
+def test_launcher_cleanup_refuses_junction_to_foreign_target(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    temp = tmp_path / "foreign-temp"
+    temp.mkdir()
+    foreign = tmp_path / "foreign-target"
+    foreign.mkdir()
+    sentinel = foreign / "sentinel"
+    sentinel.write_text("preserve", encoding="ascii")
+    alias_name = "p2s-python-77-88-99"
+    alias = temp / alias_name
+    make_junction = tmp_path / "make-junction.ps1"
+    make_junction.write_text(
+        "param([string]$AliasPath, [string]$TargetPath)\n"
+        "New-Item -ItemType Junction -Path $AliasPath -Target $TargetPath | Out-Null\n",
+        encoding="ascii",
+    )
+    created = subprocess.run(
+        [
+            str(WINDOWS_POWERSHELL),
+            "-NoProfile",
+            "-File",
+            str(make_junction),
+            str(alias),
+            str(foreign),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert created.returncode == 0, created.stderr
+    assert alias.is_junction()
+
+    result = run_launcher_helper(locations, "Cleanup", alias_name=alias_name, temp=temp)
+
+    assert result.returncode != 0
+    assert alias.exists()
+    assert sentinel.read_text(encoding="ascii") == "preserve"
+    delete_junction = tmp_path / "delete-junction.ps1"
+    delete_junction.write_text(
+        "param([string]$AliasPath)\n[IO.Directory]::Delete($AliasPath)\n",
+        encoding="ascii",
+    )
+    subprocess.run(
+        [
+            str(WINDOWS_POWERSHELL),
+            "-NoProfile",
+            "-File",
+            str(delete_junction),
+            str(alias),
+        ],
+        check=True,
+    )
+    assert sentinel.read_text(encoding="ascii") == "preserve"
+
+
+@pytest.mark.parametrize(("command", "expected_code"), [
+    ("version", 0),
+    ("not-a-command", 2),
+])
+def test_launcher_cleans_alias_after_child_exit_with_unicode_temp(
+    tmp_path: Path,
+    command: str,
+    expected_code: int,
+):
+    locations = roots(tmp_path)
+    run_install(locations)
+    temp = tmp_path / "임시 & temp"
+    temp.mkdir()
+    env = os.environ.copy()
+    env.update(TEMP=str(temp), TMP=str(temp))
+
+    result = run_launcher_cmd(locations, command, code_page=949, env=env)
+
+    assert result.returncode == expected_code
+    assert list(temp.glob("p2s-python-*")) == []
+    if expected_code == 0:
+        assert result.stdout == "1.0.0\n"
+        assert result.stderr == ""
+    else:
+        assert result.stdout == ""
+        assert "invalid choice" in result.stderr
+
+
+def test_launcher_propagates_child_error_after_successful_cleanup(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    add_launcher_test_commands(source)
+    run_install(locations, "-Update", source=source)
+    temp = tmp_path / "child-error-temp"
+    temp.mkdir()
+    env = os.environ.copy()
+    env.update(TEMP=str(temp), TMP=str(temp))
+
+    result = run_launcher_cmd(locations, "exit-23", code_page=949, env=env)
+
+    assert result.returncode == 23
+    assert result.stdout == ""
+    assert result.stderr == ""
+    assert list(temp.glob("p2s-python-*")) == []
+
+
+def test_launcher_cleanup_failure_cannot_report_child_success(tmp_path: Path):
+    locations = roots(tmp_path)
+    run_install(locations)
+    source = copy_source_with_version(tmp_path, "1.0.1")
+    add_launcher_test_commands(source)
+    run_install(locations, "-Update", source=source)
+    temp = tmp_path / "cleanup-failure-temp"
+    temp.mkdir()
+    env = os.environ.copy()
+    env.update(TEMP=str(temp), TMP=str(temp))
+
+    result = run_launcher_cmd(locations, "break-cleanup", code_page=949, env=env)
+
+    assert result.returncode != 0
+    assert result.stdout == ""
+    assert "not a junction" in result.stderr
+    leftovers = list(temp.glob("p2s-python-*"))
+    assert len(leftovers) == 1
+    assert (leftovers[0] / "sentinel").is_file()
+    shutil.rmtree(leftovers[0])
 
 
 def test_update_rejects_invalid_staged_runtime_despite_cwd_shadow(tmp_path: Path):

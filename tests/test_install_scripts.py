@@ -329,6 +329,10 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
 ) -> None:
     locations = roots(tmp_path)
     repo = initialized_adopt_repo(tmp_path)
+    launcher_temp = tmp_path / "launcher-temp"
+    launcher_temp.mkdir()
+    launcher_env = os.environ.copy()
+    launcher_env.update(TEMP=str(launcher_temp), TMP=str(launcher_temp))
     legacy_log = (repo / "AGENT_WORK_LOG.md").read_bytes()
     legacy_ledger = (repo / "AGENT_WORK_LEDGER.md").read_bytes()
     user_project_file = repo / "user-notes.txt"
@@ -336,13 +340,20 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
 
     installed = run_install(locations, check=False)
     assert installed.returncode == 0, installed.stdout + installed.stderr
-    version = run_launcher(locations, "version", cwd=repo)
+    version = run_launcher(locations, "version", cwd=repo, env=launcher_env)
     assert version.returncode == 0
     assert version.stdout == "1.0.0\n"
     assert version.stderr == ""
 
     planned = run_launcher(
-        locations, "--repo", str(repo), "setup", "--mode", "adopt", cwd=repo
+        locations,
+        "--repo",
+        str(repo),
+        "setup",
+        "--mode",
+        "adopt",
+        cwd=repo,
+        env=launcher_env,
     )
     assert planned.returncode == 0, planned.stderr
     plan = json.loads(planned.stdout)
@@ -358,6 +369,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         "--apply",
         str(plan["planId"]),
         cwd=repo,
+        env=launcher_env,
     )
     assert applied.returncode == 0, applied.stderr
     assert json.loads(applied.stdout) == {"applied": plan["planId"]}
@@ -377,11 +389,14 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         "--summary",
         "installed lifecycle",
         cwd=repo,
+        env=launcher_env,
     )
     assert claimed.returncode == 0, claimed.stderr
+    assert claimed.stderr == ""
     claim = json.loads(claimed.stdout)
-    token = str(claim["ownerToken"])
-    assert token
+    token = claim["ownerToken"]
+    assert isinstance(token, str)
+    assert re.fullmatch(r"[0-9a-f]{48}", token)
 
     report = tmp_path / "handoff-report.json"
     report.write_text(
@@ -419,6 +434,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         "--token",
         token,
         cwd=repo,
+        env=launcher_env,
     )
     assert handed_off.returncode == 0, handed_off.stderr
     assert token not in handed_off.stdout + handed_off.stderr
@@ -426,6 +442,14 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
     assert handoff_result["claimReleased"] is True
     handoff_path = Path(handoff_result["path"])
     assert handoff_path.is_file()
+    assert list(launcher_temp.iterdir()) == []
+    assert token not in handoff_path.read_text(encoding="utf-8", errors="replace")
+    assert all(
+        token not in path.read_text(encoding="utf-8", errors="replace")
+        for root in (locations.install, repo)
+        for path in root.rglob("*")
+        if path.is_file()
+    )
 
     consumed = run_launcher(
         locations,
@@ -435,6 +459,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         "--work-key",
         "installed-work",
         cwd=repo,
+        env=launcher_env,
     )
     assert consumed.returncode == 0, consumed.stderr
     assert token not in consumed.stdout + consumed.stderr
@@ -459,6 +484,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         "--evidence-file",
         str(evidence),
         cwd=repo,
+        env=launcher_env,
     )
     assert finalized.returncode == 0, finalized.stderr
     assert token not in finalized.stdout + finalized.stderr
@@ -485,7 +511,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         if path.is_file()
     )
 
-    diagnostic_env = os.environ.copy()
+    diagnostic_env = launcher_env.copy()
     diagnostic_env.update(
         P2S_INSTALL_ROOT=str(locations.install),
         P2S_CODEX_PLUGIN_ROOT=str(locations.codex),
@@ -522,16 +548,29 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
     update_source = copy_source_with_version(tmp_path, "1.0.1")
     updated = run_install(locations, "-Update", source=update_source, check=False)
     assert updated.returncode == 0, updated.stdout + updated.stderr
-    updated_version = run_launcher(locations, "version", cwd=repo)
+    updated_version = run_launcher(
+        locations, "version", cwd=repo, env=launcher_env
+    )
     assert updated_version.returncode == 0
     assert updated_version.stdout == "1.0.1\n"
     assert updated_version.stdout != version.stdout
+
+    updated_manifest_path = locations.install / "install-manifest.json"
+    updated_current_path = locations.install / "current.json"
+    updated_manifest = json.loads(updated_manifest_path.read_text(encoding="utf-8"))
+    owned_claude_skills = [
+        Path(entry["path"])
+        for entry in updated_manifest["components"]["claudeSkills"]
+    ]
 
     uninstalled = run_uninstall(locations, check=False)
     assert uninstalled.returncode == 0, uninstalled.stdout + uninstalled.stderr
     assert not (locations.install / "bin").exists()
     assert not (locations.install / "versions").exists()
     assert not locations.codex.exists()
+    assert all(not path.exists() for path in owned_claude_skills)
+    assert not updated_current_path.exists()
+    assert not updated_manifest_path.exists()
     assert install_note.read_text(encoding="utf-8") == "preserve install content"
     assert unrelated_skill.read_text(encoding="utf-8") == "preserve skill"
     assert unrelated_plugin.read_text(encoding="utf-8") == "preserve plugin"

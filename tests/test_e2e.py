@@ -9,6 +9,7 @@ import pytest
 from conftest import git
 from p2s_coord.config import load_config
 from p2s_coord.context_service import build_context
+from p2s_coord.handoff_service import create_handoff
 
 
 ROOT = Path(__file__).parents[1]
@@ -115,14 +116,45 @@ def test_context_and_docs_route_enforce_e2e_read_and_output_budgets(
     coordination = adopted_repo / ".agent-coordination"
     archive = coordination / "archive" / "2026-08" / "old.md"
     unrelated = coordination / "handoffs" / "UNRELATED.md"
-    selected = coordination / "handoffs" / "SELECTED.md"
     for path, content in (
         (archive, "ARCHIVE-SECRET"),
         (unrelated, "UNRELATED-HANDOFF-SECRET"),
-        (selected, "selected handoff"),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
+    dirty = adopted_repo / "dirty"
+    dirty.mkdir()
+    for number in range(40):
+        (dirty / (f"{number:02}-" + "x" * 180 + ".txt")).write_text(
+            "dirty", encoding="utf-8"
+        )
+    selected_report = adopted_repo / "selected-report.json"
+    selected_report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "SELECTED-HANDOFF-EVIDENCE\n" + "detail " * 1500,
+                "items": [
+                    {
+                        "id": "selected-context",
+                        "summary": "retain selected handoff evidence",
+                        "required": True,
+                        "verification": "unverified",
+                    }
+                ],
+                "tests": [],
+                "risks": [],
+                "documentImpact": [],
+                "memoryCandidate": False,
+                "memoryReasons": [],
+                "verificationProfile": "read-only",
+            }
+        ),
+        encoding="utf-8",
+    )
+    selected = create_handoff(adopted_repo, "SELECTED", selected_report)
+    assert selected == coordination / "handoffs" / "SELECTED.md"
+    assert selected.stat().st_size > 8192
 
     opened: list[str] = []
     original_open = Path.open
@@ -138,11 +170,16 @@ def test_context_and_docs_route_enforce_e2e_read_and_output_budgets(
         return original_open(path, *args, **kwargs)
 
     monkeypatch.setattr(Path, "open", tracking_open)
-    payload = build_context(adopted_repo, load_config(config_path))
+    unfiltered_payload = build_context(adopted_repo, load_config(config_path))
+    unfiltered_text = unfiltered_payload.decode("utf-8")
+    opened.clear()
+    payload = build_context(adopted_repo, load_config(config_path), [], "SELECTED")
     text = payload.decode("utf-8")
 
+    assert len(unfiltered_payload) <= 8192
     assert len(payload) <= 8192
-    active_section = text.split("ACTIVE WORK\n", 1)[1]
+    assert "HANDOFF SELECTED\n...[TRUNCATED]" in text
+    active_section = unfiltered_text.split("ACTIVE WORK\n", 1)[1]
     active_lines = [
         line for line in active_section.splitlines() if line.startswith("- active-")
     ]
@@ -151,7 +188,7 @@ def test_context_and_docs_route_enforce_e2e_read_and_output_budgets(
     assert all(not path.startswith(".agent-coordination/archive/") for path in opened)
     assert "AGENT_WORK_LOG.md" not in opened
     assert all("UNRELATED" not in path for path in opened)
-    assert all("SELECTED" not in path for path in opened)
+    assert opened.count(".agent-coordination/handoffs/SELECTED.md") == 1
 
     routed = cli_json(
         adopted_repo,

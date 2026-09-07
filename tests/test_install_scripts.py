@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).parents[1]
+E2E_FIXTURE = ROOT / "tests" / "fixtures" / "math_play_adopt"
 PWSH = "pwsh"
 WINDOWS_POWERSHELL = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
 DELAYED_EXPANSION_ARGUMENTS = [
@@ -148,9 +149,37 @@ def run_launcher(
     locations: InstallRoots,
     *arguments: str,
     cwd: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(locations.install / "bin" / "p2s-coord.cmd"), *arguments],
-                          capture_output=True, text=True, encoding="mbcs", errors="replace", cwd=cwd)
+                          capture_output=True, text=True, encoding="mbcs", errors="replace", cwd=cwd, env=env)
+
+
+def initialized_adopt_repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "adopt-project"
+    shutil.copytree(E2E_FIXTURE, repo)
+    (repo / "lib").mkdir()
+    (repo / "lib" / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(repo), "init", "-b", "main"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.email", "p2s@example.invalid"],
+        check=True,
+    )
+    subprocess.run(
+        ["git", "-C", str(repo), "config", "user.name", "P2S Test"],
+        check=True,
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+    subprocess.run(
+        ["git", "-C", str(repo), "commit", "-m", "fixture"],
+        check=True,
+        capture_output=True,
+    )
+    return repo
 
 
 def run_cmd_script(
@@ -293,6 +322,226 @@ def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> Non
     assert not locations.install.exists()
     assert not locations.codex.exists()
     assert sentinel.read_text(encoding="utf-8") == "preserve"
+
+
+def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_state(
+    tmp_path: Path,
+) -> None:
+    locations = roots(tmp_path)
+    repo = initialized_adopt_repo(tmp_path)
+    legacy_log = (repo / "AGENT_WORK_LOG.md").read_bytes()
+    legacy_ledger = (repo / "AGENT_WORK_LEDGER.md").read_bytes()
+    user_project_file = repo / "user-notes.txt"
+    user_project_file.write_text("preserve project content", encoding="utf-8")
+
+    installed = run_install(locations, check=False)
+    assert installed.returncode == 0, installed.stdout + installed.stderr
+    version = run_launcher(locations, "version", cwd=repo)
+    assert version.returncode == 0
+    assert version.stdout == "1.0.0\n"
+    assert version.stderr == ""
+
+    planned = run_launcher(
+        locations, "--repo", str(repo), "setup", "--mode", "adopt", cwd=repo
+    )
+    assert planned.returncode == 0, planned.stderr
+    plan = json.loads(planned.stdout)
+    assert plan["mode"] == "adopt"
+    assert plan["legacyState"] == "transition"
+    applied = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "setup",
+        "--mode",
+        "adopt",
+        "--apply",
+        str(plan["planId"]),
+        cwd=repo,
+    )
+    assert applied.returncode == 0, applied.stderr
+    assert json.loads(applied.stdout) == {"applied": plan["planId"]}
+    assert (repo / ".agent-coordination" / "config.json").is_file()
+
+    claimed = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "claim",
+        "--work-key",
+        "installed-work",
+        "--agent",
+        "codex",
+        "--path",
+        "lib/a.py",
+        "--summary",
+        "installed lifecycle",
+        cwd=repo,
+    )
+    assert claimed.returncode == 0, claimed.stderr
+    claim = json.loads(claimed.stdout)
+    token = str(claim["ownerToken"])
+    assert token
+
+    report = tmp_path / "handoff-report.json"
+    report.write_text(
+        json.dumps(
+            {
+                "lifecycleState": "handoff-pending",
+                "summary": "installed lifecycle",
+                "items": [
+                    {
+                        "id": "implementation",
+                        "summary": "exercise installed launcher",
+                        "required": True,
+                        "verification": "unverified",
+                    }
+                ],
+                "tests": [],
+                "risks": [],
+                "documentImpact": [],
+                "memoryCandidate": False,
+                "memoryReasons": [],
+                "verificationProfile": "read-only",
+            }
+        ),
+        encoding="utf-8",
+    )
+    handed_off = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "handoff",
+        "--work-key",
+        "installed-work",
+        "--report",
+        str(report),
+        "--token",
+        token,
+        cwd=repo,
+    )
+    assert handed_off.returncode == 0, handed_off.stderr
+    assert token not in handed_off.stdout + handed_off.stderr
+    handoff_result = json.loads(handed_off.stdout)
+    assert handoff_result["claimReleased"] is True
+    handoff_path = Path(handoff_result["path"])
+    assert handoff_path.is_file()
+
+    consumed = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "consume",
+        "--work-key",
+        "installed-work",
+        cwd=repo,
+    )
+    assert consumed.returncode == 0, consumed.stderr
+    assert token not in consumed.stdout + consumed.stderr
+    assert json.loads(consumed.stdout)["snapshotMatches"] is True
+
+    evidence = tmp_path / "evidence.json"
+    evidence.write_text(
+        json.dumps({"items": {"implementation": "complete"}, "tests": []}),
+        encoding="utf-8",
+    )
+    finalized = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "finalize",
+        "--work-key",
+        "installed-work",
+        "--verification",
+        "complete",
+        "--memory-disposition",
+        "not-required",
+        "--evidence-file",
+        str(evidence),
+        cwd=repo,
+    )
+    assert finalized.returncode == 0, finalized.stderr
+    assert token not in finalized.stdout + finalized.stderr
+    assert not handoff_path.exists()
+    archives = list(
+        (repo / ".agent-coordination" / "archive").rglob("installed-work.md")
+    )
+    assert len(archives) == 1
+    assert "installed-work" in archives[0].read_text(encoding="utf-8")
+    ledger = (repo / ".agent-coordination" / "ledger.md").read_text(encoding="utf-8")
+    assert "Work-Key=installed-work;" in ledger
+    assert "result=complete;" in ledger
+    active = json.loads(
+        (repo / ".agent-coordination" / "runtime" / "active.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert active["records"] == []
+    assert (repo / "AGENT_WORK_LOG.md").read_bytes() == legacy_log
+    assert (repo / "AGENT_WORK_LEDGER.md").read_bytes() == legacy_ledger
+    assert all(
+        token not in path.read_text(encoding="utf-8", errors="replace")
+        for path in repo.rglob("*")
+        if path.is_file()
+    )
+
+    diagnostic_env = os.environ.copy()
+    diagnostic_env.update(
+        P2S_INSTALL_ROOT=str(locations.install),
+        P2S_CODEX_PLUGIN_ROOT=str(locations.codex),
+        P2S_CLAUDE_SKILLS_ROOT=str(locations.claude),
+    )
+    diagnosed = run_launcher(
+        locations,
+        "--repo",
+        str(repo),
+        "doctor",
+        "--setup",
+        "--json",
+        cwd=repo,
+        env=diagnostic_env,
+    )
+    assert diagnosed.returncode == 0, diagnosed.stdout + diagnosed.stderr
+    diagnosis = json.loads(diagnosed.stdout)
+    assert diagnosis["exitCode"] == 0
+    assert diagnosis["runtime"]["compatible"] is True
+    assert diagnosis["config"]["compatible"] is True
+    assert diagnosis["codexPlugin"]["compatible"] is True
+    assert diagnosis["claudeSkills"]["compatible"] is True
+    assert token not in diagnosed.stdout + diagnosed.stderr
+
+    install_note = locations.install / "user-notes.txt"
+    install_note.write_text("preserve install content", encoding="utf-8")
+    unrelated_skill = locations.claude / "user-skill" / "SKILL.md"
+    unrelated_skill.parent.mkdir()
+    unrelated_skill.write_text("preserve skill", encoding="utf-8")
+    unrelated_plugin = locations.codex.parent / "user-plugin" / "plugin.json"
+    unrelated_plugin.parent.mkdir()
+    unrelated_plugin.write_text("preserve plugin", encoding="utf-8")
+
+    update_source = copy_source_with_version(tmp_path, "1.0.1")
+    updated = run_install(locations, "-Update", source=update_source, check=False)
+    assert updated.returncode == 0, updated.stdout + updated.stderr
+    updated_version = run_launcher(locations, "version", cwd=repo)
+    assert updated_version.returncode == 0
+    assert updated_version.stdout == "1.0.1\n"
+    assert updated_version.stdout != version.stdout
+
+    uninstalled = run_uninstall(locations, check=False)
+    assert uninstalled.returncode == 0, uninstalled.stdout + uninstalled.stderr
+    assert not (locations.install / "bin").exists()
+    assert not (locations.install / "versions").exists()
+    assert not locations.codex.exists()
+    assert install_note.read_text(encoding="utf-8") == "preserve install content"
+    assert unrelated_skill.read_text(encoding="utf-8") == "preserve skill"
+    assert unrelated_plugin.read_text(encoding="utf-8") == "preserve plugin"
+    assert user_project_file.read_text(encoding="utf-8") == "preserve project content"
+    assert archives[0].is_file()
+    assert "Work-Key=installed-work;" in (
+        repo / ".agent-coordination" / "ledger.md"
+    ).read_text(encoding="utf-8")
+    assert (repo / "AGENT_WORK_LOG.md").read_bytes() == legacy_log
+    assert (repo / "AGENT_WORK_LEDGER.md").read_bytes() == legacy_ledger
 
 
 def test_uninstall_refuses_modified_skill_before_deleting_anything(tmp_path: Path) -> None:

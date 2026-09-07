@@ -565,6 +565,44 @@ def test_uninstall_refuses_modified_skill_before_deleting_anything(tmp_path: Pat
 
 
 @pytest.mark.parametrize(
+    "component",
+    ["launcher", "runtime", "codexPlugin", "claudeSkill"],
+)
+def test_uninstall_refuses_unexpected_empty_component_directory_before_deleting_anything(
+    tmp_path: Path, component: str
+) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest_path = locations.install / "install-manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    components = manifest["components"]
+    component_path = Path(
+        components["claudeSkills"][0]["path"]
+        if component == "claudeSkill"
+        else components[component]["path"]
+    )
+    unexpected = component_path / "unexpected-empty-directory"
+    unexpected.mkdir()
+    before = snapshot_owned_install(locations)
+    owned_paths = [
+        Path(components["launcher"]["path"]),
+        Path(components["runtime"]["path"]),
+        Path(components["codexPlugin"]["path"]),
+        *(Path(entry["path"]) for entry in components["claudeSkills"]),
+    ]
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert "modified" in result.stderr.lower()
+    assert snapshot_owned_install(locations) == before
+    assert unexpected.is_dir()
+    assert all(path.is_dir() for path in owned_paths)
+    assert (locations.install / "current.json").exists()
+    assert manifest_path.exists()
+
+
+@pytest.mark.parametrize(
     "malformation",
     [
         "array-wrapped",

@@ -174,6 +174,25 @@ def test_hash_is_independent_of_creation_order_and_root(tmp_path: Path):
     assert result.stdout.strip() == "True"
 
 
+def test_hash_tracks_empty_directories_but_ignores_owner_marker(tmp_path: Path):
+    payload = tmp_path / "payload"
+    payload.mkdir()
+    (payload / "hello.txt").write_text("hello", encoding="utf-8")
+    initial = module_command(f"Get-P2SDirectoryHash '{payload}'")
+    assert initial.returncode == 0, initial.stderr
+
+    marker = payload / ".p2s-owner.json"
+    marker.write_text("marker contents are excluded", encoding="utf-8")
+    marked = module_command(f"Get-P2SDirectoryHash '{payload}'")
+    assert marked.returncode == 0, marked.stderr
+    assert marked.stdout.strip() == initial.stdout.strip()
+
+    (payload / "unexpected-empty-directory").mkdir()
+    with_empty_directory = module_command(f"Get-P2SDirectoryHash '{payload}'")
+    assert with_empty_directory.returncode == 0, with_empty_directory.stderr
+    assert with_empty_directory.stdout.strip() != initial.stdout.strip()
+
+
 def test_mismatched_owner_marker_is_rejected(tmp_path: Path):
     result = module_command(f"""
         Write-P2SOwnerMarker '{tmp_path}' '00000000-0000-0000-0000-000000000001' ('a' * 64);

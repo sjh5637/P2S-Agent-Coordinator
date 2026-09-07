@@ -22,17 +22,20 @@ function Write-P2SJsonAtomic([string]$Path, $Value) {
 function Get-P2SDirectoryHash([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path -PathType Container)) { throw "Missing owned directory: $Path" }
     $Root = [IO.Path]::GetFullPath($Path)
-    $Files = @(Get-ChildItem -LiteralPath $Root -Recurse -Force)
+    $Items = @(Get-ChildItem -LiteralPath $Root -Recurse -Force)
     if ((Get-Item -LiteralPath $Root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
         throw "Owned directory must not be a link: $Path"
     }
     $Entries = [Collections.Generic.List[string]]::new()
-    foreach ($File in $Files) {
-        if ($File.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Owned content must not contain links: $($File.FullName)" }
-        if ($File.PSIsContainer) { continue }
-        $Relative = [IO.Path]::GetRelativePath($Root, $File.FullName).Replace('\', '/')
+    foreach ($Item in $Items) {
+        if ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Owned content must not contain links: $($Item.FullName)" }
+        $Relative = [IO.Path]::GetRelativePath($Root, $Item.FullName).Replace('\', '/')
+        if ($Item.PSIsContainer) {
+            $Entries.Add("$Relative" + [char]0 + "directory" + [char]10)
+            continue
+        }
         if ($Relative -eq '.p2s-owner.json') { continue }
-        $Hash = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        $Hash = (Get-FileHash -LiteralPath $Item.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
         $Entries.Add("$Relative" + [char]0 + "$Hash" + [char]10)
     }
     $Entries.Sort([StringComparer]::Ordinal)

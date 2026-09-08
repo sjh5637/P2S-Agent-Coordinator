@@ -1,6 +1,13 @@
 # 구현 진행 기록
 
-기준일: 2026-09-05. 이 문서는 재개 위치를 찾기 위한 색인이며, 현재 코드·Git·새 테스트 결과가 사실 정본이다.
+기준일: 2026-09-08. 이 문서는 재개 위치를 찾기 위한 색인이며, 현재 코드·Git·새 테스트 결과가 사실 정본이다.
+
+## 2026-09-08 hardening 완료 검증
+
+- 안정화 계획: `2026-09-06-p2s-agent-coordinator-hardening.md`; 실행 runbook: `2026-09-08-hardening-completion-runbook.md`.
+- hardening branch 범위에는 CLI 출력 계약, ownership manifest, transaction install/update, non-destructive uninstall, installed-launcher E2E, 한·영 사용자 가이드가 포함된다.
+- fresh full verification: Python 3.14 `pytest -W error` 결과 `705 passed, 1 skipped in 419.01s`, exit code 0. 원본 출력은 Git-ignored `.p2s-final-pytest-result.log`에 보존한다.
+- 안전 제한: early experimental nested-directory manifest는 이전 file-only hash 형식일 수 있어 update/uninstall에서 fail closed한다. marker/hash를 편집하거나 ownership 검증을 우회하지 말고 데이터 백업·평가 후 maintainer 승인 재설치를 사용한다.
 
 ## 작업 위치
 

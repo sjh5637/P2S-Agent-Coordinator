@@ -1,0 +1,232 @@
+# P2S Agent Coordinator
+
+[English guide](README.md)
+
+## Overview
+
+P2S는 Codex와 Claude Code가 같은 프로젝트를 안전하게 협업하도록 돕는 로컬 도구입니다. Codex는 조사·구현·인계를, Claude는 독립 검증·지속 메모리 판단·마무리를 담당합니다. Git과 현재 파일은 언제나 사실의 정본입니다.
+
+대상 프로젝트에는 `.agent-coordination/` 아래에 설정, Git-ignored runtime, handoff, archive, ledger가 생성됩니다. 장기적으로 검토할 기록만 Git에 남기고, runtime과 owner token은 추적하지 않습니다.
+
+## Safety guarantees
+
+- `setup`, `migrate-legacy`, `detach`는 먼저 읽기 전용 plan JSON을 만들며, 검토한 `planId`로만 변경합니다.
+- 설치물은 `install-manifest.json`, `.p2s-owner.json`, SHA-256 payload hash로 소유권을 확인합니다. 외부 파일, 수정된 구성요소, 겹치거나 링크된 경로는 거부합니다.
+- install/update는 stage·검증 후 교체하며 실패하면 rollback합니다.
+- uninstall은 모든 manifest·hash를 먼저 검증하고 manifest가 소유한 구성요소만 제거합니다. 대상 프로젝트 기록과 관련 없는 사용자 파일은 지우지 않습니다.
+- claim은 같은 checkout 안의 협업 신호이지 파일시스템 lock이 아닙니다.
+
+소유권 검증을 우회하려고 manifest/marker/hash를 직접 수정하지 마십시오.
+
+## Requirements
+
+Windows, PowerShell 7 (`pwsh`), Git, Python **3.11 이상**이 필요합니다.
+
+```powershell
+$PSVersionTable.PSVersion
+git --version
+py -3 -c 'import sys; print(sys.executable); assert sys.version_info >= (3, 11)'
+```
+
+설치 경로와 TEMP는 로컬 drive-letter 경로를 사용하십시오. UNC와 링크된 install root는 지원 대상으로 보지 않습니다.
+
+## Install
+
+`$CoordinatorRoot`는 이 저장소, `$ProjectRoot`는 협업할 별도 프로젝트입니다.
+
+```powershell
+$CoordinatorRoot = 'C:\Dev\P2S-Agent-Coordinator'
+$ProjectRoot = 'C:\Dev\MyProject'
+$InstallRoot = Join-Path $env:USERPROFILE '.p2s-agent-coordinator'
+$ClaudeSkillsRoot = Join-Path $env:USERPROFILE '.claude\skills'
+$CodexPluginRoot = Join-Path $env:USERPROFILE '.codex\plugins\p2s-agent-coordination'
+$P2S = Join-Path $InstallRoot 'bin\p2s-coord.cmd'
+Set-Location -LiteralPath $CoordinatorRoot
+& .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
+```
+
+installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합니다. 공개 install 옵션은 `-Scope`, `-Update`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
+
+## Verify installation
+
+```powershell
+& $P2S version
+& $P2S --help
+& $P2S --repo $ProjectRoot doctor --setup
+& $P2S --repo $ProjectRoot doctor --setup --json
+```
+
+`version`은 package version만 출력합니다. `doctor --setup`은 runtime, project config, Codex plugin, Claude skills의 호환성을 보고합니다.
+
+## Quick start: new project
+
+P2S는 Git을 초기화하지 않습니다. claim/handoff는 Git HEAD가 필요하므로 새 프로젝트에는 먼저 initial commit을 만드십시오.
+
+```powershell
+git -C $ProjectRoot init
+git -C $ProjectRoot commit --allow-empty -m 'Initialize project'
+$plan = & $P2S --repo $ProjectRoot setup --mode new | ConvertFrom-Json
+$plan | ConvertTo-Json -Depth 20
+& $P2S --repo $ProjectRoot setup --mode new --apply $plan.planId
+& $P2S --repo $ProjectRoot doctor --setup
+```
+
+plan의 변경 경로와 unresolved 항목을 검토한 뒤에만 apply 하십시오.
+
+## Adopt existing project
+
+기존 `CLAUDE.md`, `AGENTS.md`, legacy handoff가 있는 프로젝트는 `adopt`를 사용합니다. 기존 자료는 보존되며 상태는 `transition`이 됩니다.
+
+```powershell
+git -C $ProjectRoot status --short
+$plan = & $P2S --repo $ProjectRoot setup --mode adopt | ConvertFrom-Json
+$plan | ConvertTo-Json -Depth 20
+& $P2S --repo $ProjectRoot setup --mode adopt --apply $plan.planId
+& $P2S --repo $ProjectRoot doctor --setup
+```
+
+`repair`도 plan/apply 방식입니다. repair는 installation ownership이나 모든 legacy 충돌을 자동 복구하지 않습니다.
+
+## Daily Codex → Claude workflow
+
+Codex는 context·routing을 확인하고 필요할 때 claim합니다.
+
+```powershell
+$workKey = 'DOC-001'
+& $P2S --repo $ProjectRoot context --path 'README.md' --work-key $workKey
+$route = & $P2S --repo $ProjectRoot docs-route --change-type documentation --intent 'Review onboarding' --path 'README.md' | ConvertFrom-Json
+$claim = & $P2S --repo $ProjectRoot claim --work-key $workKey --agent codex --path 'README.md' --summary 'Review onboarding' | ConvertFrom-Json
+$ownerToken = $claim.ownerToken
+```
+
+`readAlways`와 `readNow`를 읽고 작업·테스트 후 schema에 맞는 report JSON을 만들어 handoff합니다.
+
+```powershell
+& $P2S --repo $ProjectRoot handoff --work-key $workKey --report $reportPath --token $ownerToken
+Remove-Variable ownerToken
+$consumed = & $P2S --repo $ProjectRoot consume --work-key $workKey | ConvertFrom-Json
+& $P2S --repo $ProjectRoot finalize --work-key $workKey --verification complete --memory-disposition not-required --evidence-file $evidencePath
+```
+
+Claude는 consume 결과와 현재 코드·Git·테스트를 독립적으로 검증합니다. CLI는 테스트를 실행하거나 Claude memory를 직접 갱신하지 않습니다. snapshot drift나 미완료 항목은 `partial`/`reopen` 흐름을 사용합니다.
+
+## Claim threshold and owner token
+
+기본 policy는 다음 중 하나면 claim을 요구합니다: path 2개 이상, `domain-logic`/`data-contract`/`security-rule`, 또는 예상 30분 이상. 기본 TTL은 120분입니다.
+
+owner token은 **terminal history, Git-tracked file, report, evidence, transcript에 절대 기록하지 마십시오.** JSON을 바로 변수에 받아 `--token $ownerToken`으로만 전달합니다. runtime도 force-add하지 마십시오.
+
+```powershell
+& $P2S --repo $ProjectRoot renew --work-key $workKey --token $ownerToken
+& $P2S --repo $ProjectRoot release --work-key $workKey --token $ownerToken
+& $P2S --repo $ProjectRoot takeover --work-key $workKey --agent claude --reason 'Owner agreed to transfer work'
+```
+
+## Documentation routing
+
+`context`는 사람용 텍스트를 최대 8 KiB로 출력하며 최대 20 active record와 필요한 instruction path만 보여줍니다. 전체 legacy log를 매번 읽지 않습니다. `docs-route`는 JSON으로 `readAlways`, 최대 3개의 `readNow`, `updateAfter`, `verificationProfile`을 돌려줍니다.
+
+```powershell
+& $P2S --repo $ProjectRoot docs-route --change-type documentation --intent 'Update guide' --path 'README.md'
+```
+
+## Update and rollback
+
+새 version은 설치본보다 엄격히 높아야 하며 supported downgrade/manual rollback은 없습니다.
+
+```powershell
+Set-Location -LiteralPath $CoordinatorRoot
+& .\scripts\install.ps1 -Scope CurrentUser -Update -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
+& $P2S version
+```
+
+update는 기존 ownership/hash를 먼저 검증합니다. 실패하면 자동 rollback하며 rollback 자체가 실패한 경우에만 retained transaction 위치를 보존해 보고합니다.
+
+이전 실험 설치본 중 nested directory를 가진 것은 file-only hash manifest일 수 있습니다. 현재 hash는 directory 항목도 포함하므로 파일이 같아 보여도 update/uninstall이 `Owned content was modified`로 **안전하게 거부**될 수 있습니다. 설치본·사용자 데이터·오류를 보존하고, 유지보수자가 승인한 재설치 전에는 수정된 component와 그 안의 데이터를 backup·검토하십시오. marker/hash를 고치거나 force/bypass하지 마십시오.
+
+## Detach versus uninstall
+
+detach는 프로젝트의 P2S-managed instruction block만 지우고 `.agent-coordination` 기록을 보존합니다.
+
+```powershell
+$plan = & $P2S --repo $ProjectRoot detach | ConvertFrom-Json
+& $P2S --repo $ProjectRoot detach --apply $plan.planId
+```
+
+uninstall은 local tool만 제거하고 프로젝트 기록은 삭제하지 않습니다.
+
+```powershell
+Set-Location -LiteralPath $CoordinatorRoot
+& .\scripts\uninstall.ps1 -Scope CurrentUser -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
+```
+
+missing manifest나 modified component면 대상 경로를 추측해 삭제하지 않고 실패합니다.
+
+## Legacy migration
+
+`migrate-legacy`는 legacy log/ledger를 읽고 archive 후보 plan을 만듭니다. source 파일을 지우지 않으며 active/ambiguous work는 자동 변환하지 않습니다.
+
+```powershell
+$plan = & $P2S --repo $ProjectRoot migrate-legacy | ConvertFrom-Json
+$plan | ConvertTo-Json -Depth 20
+& $P2S --repo $ProjectRoot migrate-legacy --apply $plan.planId
+```
+
+Git/source drift가 있으면 새 plan을 만들고, legacy/P2S 중복 Work-Key는 project owner와 해결하십시오.
+
+## Worktree limitation
+
+claim/runtime index는 checkout별 로컬 상태입니다. Git worktree는 파일은 격리하지만 cross-worktree claim registry를 만들지 않습니다. branch/integration은 명시적으로 조정해야 합니다.
+
+## Troubleshooting
+
+```powershell
+& $P2S version
+& $P2S --repo $ProjectRoot doctor
+& $P2S --repo $ProjectRoot doctor --setup --json
+```
+
+| 문제 | 조치 |
+| --- | --- |
+| Launcher를 찾지 못함 | 실제 install root로 `$P2S`를 다시 만드십시오. PATH는 바뀌지 않습니다. |
+| plan-id mismatch | 현재 상태로 새 plan을 만들고 다시 검토하십시오. |
+| foreign/modified install | 파일·오류를 보존하고 ownership 검증을 우회하지 말고 maintainer에게 문의하십시오. |
+| claim overlap/stale | Work-Key·scope·owner를 확인하고 release 또는 reasoned takeover를 조정하십시오. |
+| snapshot drift | 현재 변경을 검토하고 partial/reopen을 사용하십시오. |
+
+성공 exit code는 0입니다. 실패 stderr를 성공 JSON으로 parse하지 마십시오.
+
+## CLI reference
+
+모든 명령은 `& $P2S --repo $ProjectRoot COMMAND` 형식입니다. `--repo`는 command 앞에 오며 생략하면 현재 디렉터리입니다.
+
+| Command | 주요 옵션 |
+| --- | --- |
+| `setup` | `--mode new/adopt/repair`, `[--apply PLAN_ID]` |
+| `context` | `[--path PATH]`, `[--work-key KEY]` |
+| `claim` | `--work-key --agent --path --summary` |
+| `renew`, `release` | `--work-key --token` |
+| `takeover` | `--work-key --agent --reason` |
+| `docs-route` | `--change-type --intent`, `[--path]` |
+| `handoff` | `--work-key --report`, `[--token]`, `[--keep-claim]` |
+| `consume`, `reopen` | `--work-key`, reopen은 `--reason` 필요 |
+| `finalize` | `--work-key --verification --memory-disposition --evidence-file` |
+| `doctor` | `[--setup]`, `[--json]` |
+| `migrate-legacy`, `detach` | `[--apply PLAN_ID]` |
+| `version` | command-specific option 없음 |
+
+`context`는 text, `doctor`는 text 또는 `--json`, 나머지 successful structured command는 JSON입니다. `claim`/`takeover` JSON에는 민감한 owner token이 포함됩니다.
+
+## Development and tests
+
+coordinator repository에서 실행합니다.
+
+```powershell
+Set-Location -LiteralPath $CoordinatorRoot
+py -3.12 -m venv .venv
+& .\.venv\Scripts\python.exe -m pip install -e '.[test]'
+& .\.venv\Scripts\python.exe -m p2s_coord --help
+& .\.venv\Scripts\python.exe -m pytest
+```
+
+설계는 [design specification](docs/specs/2026-08-31-p2s-agent-coordination-design.md)과 [hardening plan](docs/plans/2026-09-06-p2s-agent-coordinator-hardening.md)을 참조하십시오. 계약 변경 시 두 언어 문서를 함께 갱신하십시오.

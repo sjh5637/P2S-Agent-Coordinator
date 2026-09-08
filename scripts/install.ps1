@@ -2,80 +2,106 @@
 param(
     [ValidateSet('CurrentUser')][string]$Scope = 'CurrentUser',
     [switch]$Update,
-    [switch]$TestFailAfterStage,
+    [Parameter(DontShow)][ValidateSet('AfterStage', 'AfterPluginSwap')][string]$TestFailurePoint,
+    [string]$PythonLauncher = 'py',
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
     [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination"
 )
 
+Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSScriptRoot 'P2S.Install.psm1') -Force
 
-function Assert-SafeOwnedRoot([string]$Value, [string]$Label) {
-    if ([string]::IsNullOrWhiteSpace($Value)) { throw "$Label must not be empty" }
-    $Full = [IO.Path]::GetFullPath($Value).TrimEnd('\')
-    $DriveRoot = [IO.Path]::GetPathRoot($Full).TrimEnd('\')
-    $UserRoot = [IO.Path]::GetFullPath([Environment]::GetFolderPath('UserProfile')).TrimEnd('\')
-    if ($Full -eq $DriveRoot -or $Full -eq $UserRoot) {
-        throw "$Label is too broad for recursive operations: $Full"
+$InstallRoot = Assert-P2SSafeRoot $InstallRoot 'InstallRoot'
+$ClaudeSkillsRoot = Assert-P2SSafeRoot $ClaudeSkillsRoot 'ClaudeSkillsRoot'
+$CodexPluginRoot = Assert-P2SSafeRoot $CodexPluginRoot 'CodexPluginRoot'
+$AllRoots = @($InstallRoot, $ClaudeSkillsRoot, $CodexPluginRoot)
+for ($I = 0; $I -lt $AllRoots.Count; $I++) {
+    for ($J = 0; $J -lt $AllRoots.Count; $J++) {
+        if ($I -ne $J -and ($AllRoots[$I] -eq $AllRoots[$J] -or
+            $AllRoots[$I].StartsWith($AllRoots[$J] + '\', [StringComparison]::OrdinalIgnoreCase))) {
+            throw 'Installation component roots must not overlap'
+        }
     }
-    return $Full
 }
-
-function Assert-ChildPath([string]$Child, [string]$Parent, [string]$Label) {
-    $ChildFull = [IO.Path]::GetFullPath($Child)
-    $ParentFull = [IO.Path]::GetFullPath($Parent).TrimEnd('\') + '\'
-    if (-not $ChildFull.StartsWith($ParentFull, [StringComparison]::OrdinalIgnoreCase)) {
-        throw "$Label escapes its owned root: $ChildFull"
-    }
-    return $ChildFull
-}
-
-$InstallRoot = Assert-SafeOwnedRoot $InstallRoot 'InstallRoot'
-$ClaudeSkillsRoot = Assert-SafeOwnedRoot $ClaudeSkillsRoot 'ClaudeSkillsRoot'
-$CodexPluginRoot = Assert-SafeOwnedRoot $CodexPluginRoot 'CodexPluginRoot'
-$Version = '1.0.0'
 $SourceRoot = Split-Path -Parent $PSScriptRoot
-$VersionsRoot = Assert-ChildPath (Join-Path $InstallRoot 'versions') $InstallRoot 'versions path'
-$Staging = Assert-ChildPath (Join-Path $VersionsRoot "$Version.staging") $VersionsRoot 'staging path'
-$Target = Assert-ChildPath (Join-Path $VersionsRoot $Version) $VersionsRoot 'version target'
-
-New-Item -ItemType Directory -Path $VersionsRoot -Force | Out-Null
-if (Test-Path -LiteralPath $Staging) { Remove-Item -LiteralPath $Staging -Recurse -Force }
-New-Item -ItemType Directory -Path $Staging -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $SourceRoot 'src') -Destination $Staging -Recurse
-Copy-Item -LiteralPath (Join-Path $SourceRoot 'pyproject.toml') -Destination $Staging
-if ($TestFailAfterStage) { throw 'injected update failure after staging' }
-if (-not (Test-Path -LiteralPath $Target)) {
-    Move-Item -LiteralPath $Staging -Destination $Target
+$Version = Get-P2SPackageVersion $SourceRoot
+$Python = Resolve-P2SPython $PythonLauncher
+$ManifestPath = Join-Path $InstallRoot 'install-manifest.json'
+$CurrentPath = Join-Path $InstallRoot 'current.json'
+$VersionsRoot = Assert-P2SChildPath (Join-Path $InstallRoot 'versions') $InstallRoot 'versions'
+$RuntimeTarget = Assert-P2SChildPath (Join-Path $VersionsRoot $Version) $VersionsRoot 'runtime'
+$BinTarget = Assert-P2SChildPath (Join-Path $InstallRoot 'bin') $InstallRoot 'launcher'
+$Skills = @(Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'templates\claude\skills') -Directory | Sort-Object Name)
+if ($Skills.Count -ne 6) { throw 'The package must contain exactly six Claude skills' }
+$SkillTargets = @($Skills | ForEach-Object { Assert-P2SChildPath (Join-Path $ClaudeSkillsRoot $_.Name) $ClaudeSkillsRoot 'Claude skill' })
+$Prior = $null
+if (Test-Path -LiteralPath $ManifestPath) {
+    $Prior = Read-P2SManifest $ManifestPath
+    if (-not $Update) { throw 'An installation already exists; use -Update' }
+    if ([version]$Version -le [version]$Prior.packageVersion) { throw 'Update requires a strictly greater package version' }
+    if ($Prior.components.launcher.path -ne $BinTarget -or $Prior.components.codexPlugin.path -ne $CodexPluginRoot -or
+        $Prior.components.runtime.path -ne (Join-Path $VersionsRoot $Prior.packageVersion)) {
+        throw 'Manifest component paths do not match installation roots'
+    }
+    $PriorSkills = @($Prior.components.claudeSkills)
+    if ($PriorSkills.Count -ne $SkillTargets.Count -or
+        @(Compare-Object @($PriorSkills | ForEach-Object { $_.path } | Sort-Object) @($SkillTargets | Sort-Object)).Count) {
+        throw 'Manifest Claude skill paths do not match installation roots'
+    }
+    foreach ($Entry in @($Prior.components.launcher, $Prior.components.runtime, $Prior.components.codexPlugin) + $PriorSkills) {
+        Assert-P2SSafeRoot $Entry.path 'owned component' | Out-Null
+        Assert-P2SOwnedDirectory $Entry.path $Prior.installationId $Entry.payloadHash
+    }
+    if (-not (Test-Path -LiteralPath $CurrentPath -PathType Leaf)) { throw 'Missing current installation pointer' }
 } else {
-    Remove-Item -LiteralPath $Staging -Recurse -Force
+    if ($Update) { throw '-Update requires an existing installation manifest' }
+    if (Test-Path -LiteralPath $InstallRoot) { throw 'InstallRoot exists without a valid P2S install manifest' }
+    foreach ($Destination in @($CodexPluginRoot) + $SkillTargets) {
+        if (Test-Path -LiteralPath $Destination) { throw "Foreign component has no matching P2S owner manifest: $Destination" }
+    }
 }
-
-New-Item -ItemType Directory -Path $ClaudeSkillsRoot -Force | Out-Null
-Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'templates\claude\skills') -Directory | ForEach-Object {
-    $Destination = Assert-ChildPath (Join-Path $ClaudeSkillsRoot $_.Name) $ClaudeSkillsRoot 'Claude skill'
-    if (Test-Path -LiteralPath $Destination) { Remove-Item -LiteralPath $Destination -Recurse -Force }
-    Copy-Item -LiteralPath $_.FullName -Destination $Destination -Recurse
+if (Test-Path -LiteralPath $RuntimeTarget) { throw "Runtime target already exists: $RuntimeTarget" }
+$InstallationId = if ($Prior) { $Prior.installationId } else { [guid]::NewGuid().ToString() }
+$CreatedDirectories = [Collections.Generic.List[string]]::new()
+$Operations = [Collections.Generic.List[hashtable]]::new()
+$Transaction = Assert-P2SChildPath (Join-Path (Split-Path -Parent $InstallRoot) ('.p2s-transaction-' + [guid]::NewGuid().ToString('N'))) (Split-Path -Parent $InstallRoot) 'transaction'
+$RetainTransaction = $false
+try {
+    New-P2SDirectory $Transaction $CreatedDirectories
+    $StageArguments = @{
+        SourceRoot = $SourceRoot; Transaction = $Transaction; RuntimeTarget = $RuntimeTarget
+        BinTarget = $BinTarget; CodexPluginRoot = $CodexPluginRoot; InstallationId = $InstallationId
+        Python = $Python; Version = $Version
+        OldRuntime = $(if ($Prior) { $Prior.components.runtime.path } else { '' })
+        CurrentPath = $CurrentPath; ManifestPath = $ManifestPath
+        Skills = $Skills; SkillTargets = $SkillTargets; Operations = $Operations
+    }
+    New-P2SInstallationStage @StageArguments
+    Write-P2SJsonAtomic (Join-Path $Transaction 'transaction.json') @{ operations = @($Operations.ToArray()); installationId = $InstallationId }
+    if ($TestFailurePoint -eq 'AfterStage') { throw 'injected failure AfterStage' }
+    foreach ($Operation in $Operations) {
+        Invoke-P2SSwap $Operation $CreatedDirectories
+        Write-P2SJsonAtomic (Join-Path $Transaction 'transaction.json') @{ operations = @($Operations.ToArray()); installationId = $InstallationId }
+        if ($TestFailurePoint -eq 'AfterPluginSwap' -and $Operation.target -eq $CodexPluginRoot) { throw 'injected failure AfterPluginSwap' }
+    }
+} catch {
+    $InstallFailure = $_.Exception.Message
+    try { Undo-P2SSwaps $Operations } catch {
+        $RetainTransaction = $true
+        throw "Installation failed: $InstallFailure; rollback failed: $($_.Exception.Message). Backups retained at $Transaction"
+    }
+    throw "Installation failed: $InstallFailure"
+} finally {
+    if (-not $RetainTransaction) {
+        if (Test-Path -LiteralPath $Transaction) { Remove-Item -LiteralPath $Transaction -Recurse -Force }
+        for ($Index = $CreatedDirectories.Count - 1; $Index -ge 0; $Index--) {
+            $Directory = $CreatedDirectories[$Index]
+            if ((Test-Path -LiteralPath $Directory -PathType Container) -and
+                @(Get-ChildItem -LiteralPath $Directory -Force).Count -eq 0) { Remove-Item -LiteralPath $Directory }
+        }
+    }
 }
-if (Test-Path -LiteralPath $CodexPluginRoot) { Remove-Item -LiteralPath $CodexPluginRoot -Recurse -Force }
-New-Item -ItemType Directory -Path $CodexPluginRoot -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $SourceRoot '.codex-plugin') -Destination $CodexPluginRoot -Recurse
-Copy-Item -LiteralPath (Join-Path $SourceRoot 'skills') -Destination $CodexPluginRoot -Recurse
-
-$BinRoot = Assert-ChildPath (Join-Path $InstallRoot 'bin') $InstallRoot 'bin path'
-New-Item -ItemType Directory -Path $BinRoot -Force | Out-Null
-$Launcher = Assert-ChildPath (Join-Path $BinRoot 'p2s-coord.cmd') $BinRoot 'launcher path'
-@'
-@echo off
-for /f "usebackq tokens=*" %%i in (`powershell -NoProfile -Command "(Get-Content -Raw '%~dp0..\current.json' | ConvertFrom-Json).runtime"`) do set "P2S_RUNTIME=%%i"
-set "PYTHONPATH=%P2S_RUNTIME%\src"
-py -3 -m p2s_coord %*
-'@ | Set-Content -LiteralPath $Launcher -Encoding ascii
-
-$Current = @{ version = $Version; runtime = $Target } | ConvertTo-Json
-$CurrentPath = Assert-ChildPath (Join-Path $InstallRoot 'current.json') $InstallRoot 'current path'
-$TemporaryCurrent = Assert-ChildPath "$CurrentPath.tmp" $InstallRoot 'temporary current path'
-Set-Content -LiteralPath $TemporaryCurrent -Value $Current -Encoding utf8NoBOM
-Move-Item -LiteralPath $TemporaryCurrent -Destination $CurrentPath -Force
 Write-Output "Installed P2S Agent Coordinator $Version"
 Write-Output 'PATH was not modified. Add the bin directory manually if desired.'

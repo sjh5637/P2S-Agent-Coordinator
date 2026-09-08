@@ -6,3 +6,4 @@ __pycache__/
 build/
 dist/
 *.egg-info/
+.p2s-final-pytest-result.log

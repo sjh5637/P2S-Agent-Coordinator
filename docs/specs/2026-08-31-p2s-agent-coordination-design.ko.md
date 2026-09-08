@@ -74,7 +74,7 @@ P2S-Agent-Coordinator 원본 저장소
 
 ### 5.1 공용 명령
 
-`p2s-coord`만 협업 상태를 쓴다. Python 표준 라이브러리만 사용하고 로컬에서 실행하며, 기본 출력은 짧은 사람이 읽는 형식이다. 테스트용으로만 JSON 출력을 제공한다.
+`p2s-coord`만 협업 상태를 쓴다. Python 표준 라이브러리만 사용하고 로컬에서 실행한다. `context`는 사람이 읽는 텍스트를 기본으로 출력하며 8KiB로 제한한다. 상태를 변경하는 명령과 구조화된 조회 명령은 에이전트가 안정적으로 소비할 수 있도록 기본 출력이 JSON이다. `doctor`는 사람이 읽는 텍스트가 기본이며 `--json`을 제공한다. `version`은 runtime 패키지 버전만 보고하고, `doctor --setup`은 runtime/plugin/skills/config-schema 호환성을 보고한다.
 
 ### 5.2 스킬
 
@@ -93,7 +93,7 @@ P2S-Agent-Coordinator 원본 저장소
 
 `P2S-Agent-Coordinator` Git 저장소가 배포 정본이다. 설치 래퍼는 버전이 지정된 로컬 runtime과 얇은 실행 래퍼를 기본적으로 `%USERPROFILE%\\.p2s-agent-coordinator` 아래에 설치하고, Codex에는 `.codex-plugin/plugin.json` 기반 개인 플러그인을 등록하며, Claude Code에는 사용자 범위 `p2s-coordination-*` 스킬을 설치한다. 대상 프로젝트에는 도구 바이너리나 사용자 PC 절대 경로를 복사하지 않고 `.agent-coordination` 상태와 marker만 둔다.
 
-업데이트는 새 버전을 나란히 설치한 뒤 `current` 포인터를 원자적으로 전환한다. 실패하면 이전 버전이 계속 동작한다. 제거는 설치된 P2S runtime·플러그인·스킬과 명시 승인된 marker만 제거할 수 있다. 프로젝트의 handoff, ledger, archive, 레거시 로그는 자동 삭제하지 않는다. `p2s-coord version`과 `doctor --setup`은 설치 버전, 설정 schema, 프로젝트 기록의 호환성을 보고한다.
+업데이트는 새 버전을 나란히 설치한 뒤 `current` 포인터를 원자적으로 전환한다. 실패하면 이전 버전이 계속 동작한다. 제거는 설치된 P2S runtime·플러그인·스킬과 명시 승인된 marker만 제거할 수 있다. 프로젝트의 handoff, ledger, archive, 레거시 로그는 자동 삭제하지 않는다. `p2s-coord version`은 runtime 패키지 버전만 보고하고, `doctor --setup`은 runtime/plugin/skills/config-schema 호환성을 보고한다.
 
 ## 6. 대상 프로젝트 파일 구조
 
@@ -238,7 +238,7 @@ p2s-coord setup --mode new|adopt|repair --apply <plan-id>
 p2s-coord context [--path <repo-path>] [--work-key <key>]
 ```
 
-현재 `HEAD`, 짧은 Git status, 최대 20개의 Active Index와 `config.json`의 `rootInstructionPaths`만 읽는다. 출력의 `READ ALWAYS`에는 압축 운영 지침의 경로를 항상 넣지만 내용을 복제하지 않는다. `math_play`에서는 `CLAUDE.md`가 여기에 해당한다. 경로가 주어지면 그 경로와 겹치는 claim만 보인다. 상세 handoff는 같은 Work-Key를 명시한 경우에만 열며, 기본 출력은 8KB를 넘지 않는다.
+현재 `HEAD`, 짧은 Git status, 최대 20개의 Active Index와 `config.json`의 `rootInstructionPaths`만 읽는다. 출력의 `READ ALWAYS`에는 압축 운영 지침의 경로를 항상 넣지만 내용을 복제하지 않는다. `math_play`에서는 `CLAUDE.md`가 여기에 해당한다. 경로가 주어지면 그 경로와 겹치는 claim만 보인다. 상세 handoff는 같은 Work-Key를 명시한 경우에만 열며, 사람이 읽는 텍스트 출력은 8KiB를 넘지 않는다.
 
 ### 8.3 `claim`, `renew`, `release`, `takeover`
 
@@ -311,6 +311,8 @@ Claude 스킬은 현재 소스, HEAD 포함 여부, 요구된 테스트를 독�
 ```text
 p2s-coord doctor [--setup] [--json]
 ```
+
+`doctor`의 기본 출력은 사람이 읽는 텍스트이며 `--json`은 에이전트가 안정적으로 소비할 구조화된 출력을 선택한다. `doctor --setup`은 runtime/plugin/skills/config-schema 호환성을 포함한다.
 
 읽기 전용 검사:
 
@@ -486,7 +488,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 
 ### 14.2 협업 상태
 
-- `context`는 archive를 읽지 않고, `rootInstructionPaths`를 항상 안내하며, 최대 20 활성 레코드와 8KB 이하를 출력한다.
+- `context`는 archive를 읽지 않고, `rootInstructionPaths`를 항상 안내하며, 최대 20 활성 레코드와 8 KiB(8,192바이트) 이하를 출력한다.
 - 같은 checkout의 두 번째 Work-Key는 대소문자·슬래시·디렉터리 포함 관계를 정규화한 겹치는 live path를 claim할 수 없다.
 - 다른 worktree의 claim은 공유하지 않으며 이 제한을 출력과 문서에 명시한다.
 - release에는 일치하는 owner token이 필요하다.
@@ -514,7 +516,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 
 ### 14.5 설치 수명주기
 
-- `version`은 runtime, Codex plugin, Claude skill, config schema의 버전을 보고한다.
+- `version`은 runtime 패키지 버전만 보고하고, `doctor --setup`은 runtime, Codex plugin, Claude skill, config schema의 호환성을 보고한다.
 - 업데이트 실패 뒤 이전 버전이 계속 실행된다.
 - 제거는 P2S 소유 설치물과 승인된 marker만 제거하고 프로젝트 기록과 레거시 자료를 보존한다.
 - detach는 기본적으로 읽기 전용이며 승인된 plan-id 없이 marker를 제거하지 않는다.
@@ -522,7 +524,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 
 ### 14.6 토큰·출력 예산
 
-- context는 최대 8KB, Active Index는 최대 20건, summary는 최대 120자다.
+- context는 최대 8 KiB(8,192바이트), Active Index는 최대 20건, summary는 최대 120자다.
 - docs-route는 조건부 문서를 최대 3개 선택하고 문서 본문을 출력하지 않는다.
 - 일반 시작은 legacy log/ledger, archive, 무관한 memory를 전체 조회하지 않는다.
 - consume은 선택한 Work-Key만 조회한다.
@@ -558,7 +560,7 @@ p2s-coord migrate-legacy --apply <plan-id>
 - 신규 최소 Git 프로젝트의 new setup
 - 기존 AGENTS/CLAUDE/handoff를 가진 adopt 프로젝트
 - `math_play` 구조를 복제한 fixture의 transition 흐름
-- context 8KB, active 20건, summary 120자, docs 3개 출력 예산
+- context 8 KiB(8,192바이트), active 20건, summary 120자, docs 3개 출력 예산
 - 일반 context/consume이 archive·전체 legacy log·무관한 memory를 열지 않는 파일 접근 검증
 - Windows PowerShell에서 설치 → setup 계획 → apply → claim → handoff → consume → finalize → update → uninstall
 

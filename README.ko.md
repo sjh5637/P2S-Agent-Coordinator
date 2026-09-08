@@ -106,13 +106,19 @@ $ownerToken = $claim.ownerToken
 
 `$reportPath`는 regular UTF-8 JSON(256 KiB 이하)이어야 하며 `lifecycleState`, `summary`, `items`, `tests`, `risks`, `documentImpact`, `memoryCandidate`, `memoryReasons`, `verificationProfile`를 포함합니다. item에는 `id`, `summary`, `required`, `verification`이 필요하고 test에는 `command`, integer `exitCode`가 필요합니다.
 
-`lifecycleState`는 `handoff-pending`, `blocked`, `paused` 중 하나입니다. item ID는 고유하고 `required`는 boolean이며 `verification`은 `unverified`, `passed`, `failed`, `not-applicable` 중 하나입니다. `--keep-claim`은 matching token과 `blocked` 또는 `paused` lifecycle일 때만 허용됩니다.
+`lifecycleState`는 `handoff-pending`, `blocked`, `paused` 중 하나입니다. item ID는 고유하고 `required`는 boolean이며 `verification`은 `unverified`, `partial`, `complete`, `accepted-no-change`, `superseded` 중 하나입니다. item `evidence`/`risks`와 report `updates`는 선택 string list입니다. `--keep-claim`은 matching token과 `blocked` 또는 `paused` lifecycle일 때만 허용됩니다.
 
 ```powershell
-# $reportPath를 위 schema에 맞는 JSON 파일로 만든 뒤 실행합니다.
+$reportPath = Join-Path $env:TEMP ('p2s-report-' + [guid]::NewGuid().ToString('N') + '.json')
+$report = @{ lifecycleState='handoff-pending'; summary='Review onboarding'; items=@(@{id='DOC-1';summary='Review onboarding';required=$true;verification='unverified'}); tests=@(); risks=@(); documentImpact=@(); memoryCandidate=$false; memoryReasons=@(); verificationProfile='read-only' }
+$report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $reportPath -Encoding utf8NoBOM
 & $P2S --repo $ProjectRoot handoff --work-key $workKey --report $reportPath --token $ownerToken
+if ($LASTEXITCODE -ne 0) { throw 'Handoff failed; preserve the token and error.' }
 Remove-Variable ownerToken
 $consumed = & $P2S --repo $ProjectRoot consume --work-key $workKey | ConvertFrom-Json
+$evidencePath = Join-Path $env:TEMP ('p2s-evidence-' + [guid]::NewGuid().ToString('N') + '.json')
+$evidence = @{ items=@{ 'DOC-1'='complete' }; tests=@() }
+$evidence | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $evidencePath -Encoding utf8NoBOM
 & $P2S --repo $ProjectRoot finalize --work-key $workKey --verification complete --memory-disposition not-required --evidence-file $evidencePath
 ```
 

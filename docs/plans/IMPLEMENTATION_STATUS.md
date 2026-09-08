@@ -12,10 +12,9 @@
 ## 작업 위치
 
 - 저장소: `P2S-Agent-Coordinator`
-- 브랜치: `main`
-- 작업 폴더: `C:\work\P2S-Agent-Coordinator`
-- 기존 개발 worktree: `.worktrees/feature-p2s-agent-coordinator-v1` (보존됨)
-- 상세 계획: `2026-08-31-p2s-agent-coordinator-implementation.md`
+- 브랜치: `feature/p2s-hardening`
+- 작업 폴더: `C:\work\P2S-Agent-Coordinator\.worktrees\p2s-hardening`
+- 상세 계획: `2026-09-06-p2s-agent-coordinator-hardening.md`
 
 ## 단계별 상태
 
@@ -31,11 +30,11 @@
 
 ## 통합 상태
 
-기능 브랜치의 `0d5b694`까지 메인 폴더의 `main`에 fast-forward 병합했다. 이후 작업은 위 메인 폴더에서 진행한다.
+현재 hardening 작업은 위 `feature/p2s-hardening` worktree에서 진행한다. 후속 안정화 커밋은 ownership manifest·transaction install/update·non-destructive uninstall·installed-launcher E2E와 한·영 가이드를 보강했다.
 
 ## 이전 구현 이력
 
-Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다. 후속 안전성 변경은 `eebd52b`, `7f993d4`로 저장했고 GitHub의 기능 브랜치에 푸시했다. Task 11·12 구현과 검토를 마쳤으며 다음 구현 단계는 Task 13 역할별 플러그인·스킬이다.
+Task 10의 기본 기능은 `ad7b5dc`부터 `c038a4b`까지 커밋되어 있다. 이후 문단은 이전 이력 참고용이며 “다음 구현 단계는 Task 13” 지시는 더 이상 유효하지 않다.
 
 - 명시적 커밋 라벨만 파싱하고 한국어 복수 커밋 목록을 지원한다.
 - detach 시 관리 마커 밖의 줄바꿈과 빈 줄을 보존한다.

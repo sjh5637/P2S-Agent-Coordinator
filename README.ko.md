@@ -47,6 +47,38 @@ Set-Location -LiteralPath $CoordinatorRoot
 
 installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합니다. 공개 install 옵션은 `-Scope`, `-Update`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
 
+### 설치 범위: 컴퓨터 전체와 프로젝트별 적용
+
+`install.ps1 -Scope CurrentUser`는 **현재 Windows 사용자 계정에 한 번** 설치합니다. 이 단계는 대상 프로젝트의 코드나 기록을 변경하지 않습니다.
+
+| 구성요소 | 설치 위치 | 범위 |
+| --- | --- | --- |
+| P2S runtime·`p2s-coord.cmd` | `$InstallRoot` | 내 계정의 모든 프로젝트에서 사용 가능 |
+| Codex plugin·skills | `$CodexPluginRoot` 및 Codex user skill 위치 | Codex가 어느 프로젝트에서든 사용할 수 있음 |
+| Claude Code skills | `$ClaudeSkillsRoot` | Claude Code가 어느 프로젝트에서든 사용할 수 있음 |
+| 협업 config·runtime·archive·ledger | `<프로젝트>\.agent-coordination` | 해당 프로젝트에만 적용 |
+| managed `AGENTS.md`/`CLAUDE.md` block | `<프로젝트>` 루트 | 해당 프로젝트에만 적용 |
+
+따라서 도구는 한 번 설치하고, 필요한 프로젝트마다 별도로 `setup`을 적용합니다. 기존 프로젝트는 `setup --mode adopt`, 새 프로젝트는 `setup --mode new`를 사용합니다. 설치만으로는 어느 프로젝트도 변경되지 않습니다. Claude Code의 로컬 skill은 사용자 전체 설치이지만, 브라우저의 Claude/ChatGPT 대화가 이 폴더를 자동으로 읽는 것은 아닙니다.
+
+제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
+
+### 설치 범위: 컴퓨터 전체와 프로젝트별 적용
+
+`install.ps1 -Scope CurrentUser`는 **현재 Windows 사용자 계정에 한 번** 설치합니다. 이 단계는 대상 프로젝트의 코드나 기록을 변경하지 않습니다.
+
+| 구성요소 | 설치 위치 | 범위 |
+| --- | --- | --- |
+| P2S runtime·`p2s-coord.cmd` | `$InstallRoot` | 내 계정의 모든 프로젝트에서 사용 가능 |
+| Codex plugin·skills | `$CodexPluginRoot` 및 Codex user skill 위치 | Codex가 어느 프로젝트에서든 사용할 수 있음 |
+| Claude Code skills | `$ClaudeSkillsRoot` | Claude Code가 어느 프로젝트에서든 사용할 수 있음 |
+| 협업 config·runtime·archive·ledger | `<프로젝트>\.agent-coordination` | 해당 프로젝트에만 적용 |
+| managed `AGENTS.md`/`CLAUDE.md` block | `<프로젝트>` 루트 | 해당 프로젝트에만 적용 |
+
+따라서 도구는 한 번 설치하고, 필요한 프로젝트마다 별도로 `setup`을 적용합니다. 기존 프로젝트는 `setup --mode adopt`, 새 프로젝트는 `setup --mode new`를 사용합니다. 설치만으로는 어느 프로젝트도 변경되지 않습니다. Claude Code의 로컬 skill은 사용자 전체 설치이지만, 브라우저의 Claude/ChatGPT 대화가 이 폴더를 자동으로 읽는 것은 아닙니다.
+
+제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
+
 ## Verify installation
 
 ```powershell

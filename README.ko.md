@@ -61,6 +61,8 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 
 따라서 도구는 한 번 설치하고, 필요한 프로젝트마다 별도로 `setup`을 적용합니다. 기존 프로젝트는 `setup --mode adopt`, 새 프로젝트는 `setup --mode new`를 사용합니다. 설치만으로는 어느 프로젝트도 변경되지 않습니다. Claude Code의 로컬 skill은 사용자 전체 설치이지만, 브라우저의 Claude/ChatGPT 대화가 이 폴더를 자동으로 읽는 것은 아닙니다.
 
+JetBrains IDE의 Claude Code/Codex에 붙여넣어 사용할 수 있는 설치·확인 프롬프트는 [JetBrains IDE용 P2S 설치 프롬프트](docs/guides/jetbrains-ide-install-prompts.ko.md)를 참고하십시오.
+
 제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
 
 ### 설치 범위: 컴퓨터 전체와 프로젝트별 적용

@@ -58,6 +58,8 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 
 `version`은 package version만 출력합니다. `doctor --setup`은 runtime, project config, Codex plugin, Claude skills의 호환성을 보고합니다.
 
+custom root 설치에서 `doctor --setup`은 기본 설치 위치를 진단해 component missing을 보일 수 있습니다. 이를 custom-install ownership audit으로 해석하지 말고 실행한 `$P2S`와 configured root를 확인하십시오. `-PythonLauncher`는 임의 interpreter path가 아니라 `-3 -c`를 받는 launcher 이름입니다.
+
 ## Quick start: new project
 
 P2S는 Git을 초기화하지 않습니다. claim/handoff는 Git HEAD가 필요하므로 새 프로젝트에는 먼저 initial commit을 만드십시오.
@@ -104,6 +106,8 @@ $ownerToken = $claim.ownerToken
 
 `$reportPath`는 regular UTF-8 JSON(256 KiB 이하)이어야 하며 `lifecycleState`, `summary`, `items`, `tests`, `risks`, `documentImpact`, `memoryCandidate`, `memoryReasons`, `verificationProfile`를 포함합니다. item에는 `id`, `summary`, `required`, `verification`이 필요하고 test에는 `command`, integer `exitCode`가 필요합니다.
 
+`lifecycleState`는 `handoff-pending`, `blocked`, `paused` 중 하나입니다. item ID는 고유하고 `required`는 boolean이며 `verification`은 `unverified`, `passed`, `failed`, `not-applicable` 중 하나입니다. `--keep-claim`은 matching token과 `blocked` 또는 `paused` lifecycle일 때만 허용됩니다.
+
 ```powershell
 # $reportPath를 위 schema에 맞는 JSON 파일로 만든 뒤 실행합니다.
 & $P2S --repo $ProjectRoot handoff --work-key $workKey --report $reportPath --token $ownerToken
@@ -113,6 +117,8 @@ $consumed = & $P2S --repo $ProjectRoot consume --work-key $workKey | ConvertFrom
 ```
 
 `$evidencePath`는 regular UTF-8 JSON(1 MiB 이하)이며 정확히 `items`(item ID→`complete`/`accepted-no-change`/`superseded`)와 `tests`(`command`, `exitCode`, `executedAt`)를 가져야 합니다. required item과 profile check를 Claude가 재검증한 뒤 finalize하십시오. durable memory reason이 있으면 memory update 뒤 `--memory-disposition updated`를 사용합니다.
+
+`memory-disposition`은 `updated`, `not-required`, `failed` 중 하나이며 `failed`는 partial에만 사용할 수 있습니다.
 
 Claude는 consume 결과와 현재 코드·Git·테스트를 독립적으로 검증합니다. CLI는 테스트를 실행하거나 Claude memory를 직접 갱신하지 않습니다. snapshot drift나 미완료 항목은 `partial`/`reopen` 흐름을 사용합니다. partial에는 반드시 `--next-lifecycle active` 또는 `blocked`가 필요하며, terminal 결과에는 이를 쓰지 않습니다.
 
@@ -140,6 +146,8 @@ renew/release/takeover는 한꺼번에 실행할 순차 명령이 아니라 별�
 ## Documentation routing
 
 `context`는 사람용 텍스트를 최대 8 KiB로 출력하며 최대 20 active record와 필요한 instruction path만 보여줍니다. 전체 legacy log를 매번 읽지 않습니다. `docs-route`는 JSON으로 `readAlways`, 최대 3개의 `readNow`, `updateAfter`, `verificationProfile`을 돌려줍니다. 기본 profile은 `read-only`이며 routing/required check가 충분한지는 project owner가 정해야 합니다.
+
+`rationale`은 선택 이유이고 `updateAfter`는 자동 edit 목록이 아닌 configured condition입니다. built-in profile은 `read-only`, `targeted-change`, `contract-change`, `repository-policy`입니다.
 
 ```powershell
 & $P2S --repo $ProjectRoot docs-route --change-type documentation --intent 'Update guide' --path 'README.md'
@@ -181,6 +189,8 @@ missing manifest나 modified component면 대상 경로를 추측해 삭제하�
 ## Legacy migration
 
 `legacy-active`는 새 P2S claim/handoff를 막습니다. adopt는 `transition`이며 새 Work-Key와 legacy key를 두 workflow에 중복하지 않습니다. `migrate-legacy`는 legacy log/ledger를 읽고 archive 후보 plan을 만듭니다. source 파일을 지우지 않으며 active/ambiguous work는 자동 변환하거나 `p2s-active`로 전환하지 않습니다.
+
+`new` setup만 `p2s-active`를 선택합니다. adopted project를 새 setup으로 활성화하지 말고 legacy/P2S duplicate Work-Key를 auto-merge하지 마십시오.
 
 ```powershell
 $plan = & $P2S --repo $ProjectRoot migrate-legacy | ConvertFrom-Json

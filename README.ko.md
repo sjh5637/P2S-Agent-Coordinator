@@ -63,6 +63,7 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 P2S는 Git을 초기화하지 않습니다. claim/handoff는 Git HEAD가 필요하므로 새 프로젝트에는 먼저 initial commit을 만드십시오.
 
 ```powershell
+New-Item -ItemType Directory -Path $ProjectRoot -ErrorAction Stop | Out-Null
 git -C $ProjectRoot init
 git -C $ProjectRoot commit --allow-empty -m 'Initialize project'
 $plan = & $P2S --repo $ProjectRoot setup --mode new | ConvertFrom-Json
@@ -101,14 +102,24 @@ $ownerToken = $claim.ownerToken
 
 `readAlways`와 `readNow`를 읽고 작업·테스트 후 schema에 맞는 report JSON을 만들어 handoff합니다.
 
+`$reportPath`는 regular UTF-8 JSON(256 KiB 이하)이어야 하며 `lifecycleState`, `summary`, `items`, `tests`, `risks`, `documentImpact`, `memoryCandidate`, `memoryReasons`, `verificationProfile`를 포함합니다. item에는 `id`, `summary`, `required`, `verification`이 필요하고 test에는 `command`, integer `exitCode`가 필요합니다.
+
 ```powershell
+# $reportPath를 위 schema에 맞는 JSON 파일로 만든 뒤 실행합니다.
 & $P2S --repo $ProjectRoot handoff --work-key $workKey --report $reportPath --token $ownerToken
 Remove-Variable ownerToken
 $consumed = & $P2S --repo $ProjectRoot consume --work-key $workKey | ConvertFrom-Json
 & $P2S --repo $ProjectRoot finalize --work-key $workKey --verification complete --memory-disposition not-required --evidence-file $evidencePath
 ```
 
-Claude는 consume 결과와 현재 코드·Git·테스트를 독립적으로 검증합니다. CLI는 테스트를 실행하거나 Claude memory를 직접 갱신하지 않습니다. snapshot drift나 미완료 항목은 `partial`/`reopen` 흐름을 사용합니다.
+`$evidencePath`는 regular UTF-8 JSON(1 MiB 이하)이며 정확히 `items`(item ID→`complete`/`accepted-no-change`/`superseded`)와 `tests`(`command`, `exitCode`, `executedAt`)를 가져야 합니다. required item과 profile check를 Claude가 재검증한 뒤 finalize하십시오. durable memory reason이 있으면 memory update 뒤 `--memory-disposition updated`를 사용합니다.
+
+Claude는 consume 결과와 현재 코드·Git·테스트를 독립적으로 검증합니다. CLI는 테스트를 실행하거나 Claude memory를 직접 갱신하지 않습니다. snapshot drift나 미완료 항목은 `partial`/`reopen` 흐름을 사용합니다. partial에는 반드시 `--next-lifecycle active` 또는 `blocked`가 필요하며, terminal 결과에는 이를 쓰지 않습니다.
+
+```powershell
+& $P2S --repo $ProjectRoot finalize --work-key $workKey --verification partial --memory-disposition not-required --evidence-file $evidencePath --next-lifecycle active
+& $P2S --repo $ProjectRoot reopen --work-key $workKey --reason 'Additional verification is needed'
+```
 
 ## Claim threshold and owner token
 
@@ -119,12 +130,16 @@ owner token은 **terminal history, Git-tracked file, report, evidence, transcrip
 ```powershell
 & $P2S --repo $ProjectRoot renew --work-key $workKey --token $ownerToken
 & $P2S --repo $ProjectRoot release --work-key $workKey --token $ownerToken
-& $P2S --repo $ProjectRoot takeover --work-key $workKey --agent claude --reason 'Owner agreed to transfer work'
+$taken = & $P2S --repo $ProjectRoot takeover --work-key $workKey --agent claude --reason 'Owner agreed to transfer work' | ConvertFrom-Json
+$ownerToken = $taken.ownerToken
+Remove-Variable taken
 ```
+
+renew/release/takeover는 한꺼번에 실행할 순차 명령이 아니라 별도의 ownership 결정입니다.
 
 ## Documentation routing
 
-`context`는 사람용 텍스트를 최대 8 KiB로 출력하며 최대 20 active record와 필요한 instruction path만 보여줍니다. 전체 legacy log를 매번 읽지 않습니다. `docs-route`는 JSON으로 `readAlways`, 최대 3개의 `readNow`, `updateAfter`, `verificationProfile`을 돌려줍니다.
+`context`는 사람용 텍스트를 최대 8 KiB로 출력하며 최대 20 active record와 필요한 instruction path만 보여줍니다. 전체 legacy log를 매번 읽지 않습니다. `docs-route`는 JSON으로 `readAlways`, 최대 3개의 `readNow`, `updateAfter`, `verificationProfile`을 돌려줍니다. 기본 profile은 `read-only`이며 routing/required check가 충분한지는 project owner가 정해야 합니다.
 
 ```powershell
 & $P2S --repo $ProjectRoot docs-route --change-type documentation --intent 'Update guide' --path 'README.md'
@@ -150,10 +165,11 @@ detach는 프로젝트의 P2S-managed instruction block만 지우고 `.agent-coo
 
 ```powershell
 $plan = & $P2S --repo $ProjectRoot detach | ConvertFrom-Json
+$plan | ConvertTo-Json -Depth 20
 & $P2S --repo $ProjectRoot detach --apply $plan.planId
 ```
 
-uninstall은 local tool만 제거하고 프로젝트 기록은 삭제하지 않습니다.
+uninstall은 local tool만 제거하고 detach·프로젝트 기록 삭제를 하지 않습니다. 둘 다 필요하면 launcher가 있을 때 detach를 먼저 하십시오. 삭제 단계는 atomic하지 않으므로 filesystem error 뒤 partial removal/metadata restoration error가 나면 그대로 보존하고 maintainer에게 문의하십시오.
 
 ```powershell
 Set-Location -LiteralPath $CoordinatorRoot
@@ -164,7 +180,7 @@ missing manifest나 modified component면 대상 경로를 추측해 삭제하�
 
 ## Legacy migration
 
-`migrate-legacy`는 legacy log/ledger를 읽고 archive 후보 plan을 만듭니다. source 파일을 지우지 않으며 active/ambiguous work는 자동 변환하지 않습니다.
+`legacy-active`는 새 P2S claim/handoff를 막습니다. adopt는 `transition`이며 새 Work-Key와 legacy key를 두 workflow에 중복하지 않습니다. `migrate-legacy`는 legacy log/ledger를 읽고 archive 후보 plan을 만듭니다. source 파일을 지우지 않으며 active/ambiguous work는 자동 변환하거나 `p2s-active`로 전환하지 않습니다.
 
 ```powershell
 $plan = & $P2S --repo $ProjectRoot migrate-legacy | ConvertFrom-Json
@@ -210,7 +226,7 @@ claim/runtime index는 checkout별 로컬 상태입니다. Git worktree는 파�
 | `docs-route` | `--change-type --intent`, `[--path]` |
 | `handoff` | `--work-key --report`, `[--token]`, `[--keep-claim]` |
 | `consume`, `reopen` | `--work-key`, reopen은 `--reason` 필요 |
-| `finalize` | `--work-key --verification --memory-disposition --evidence-file` |
+| `finalize` | `--work-key --verification --memory-disposition --evidence-file`, partial이면 `--next-lifecycle active/blocked` |
 | `doctor` | `[--setup]`, `[--json]` |
 | `migrate-legacy`, `detach` | `[--apply PLAN_ID]` |
 | `version` | command-specific option 없음 |

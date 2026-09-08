@@ -46,3 +46,5 @@ launcher가 있으면 다음을 실행해:
 ```
 
 로컬 skill/plugin 변경이 IDE에 바로 보이지 않으면 Claude Code 또는 Codex를 재시작한 뒤 Codex 확인 프롬프트를 실행한다.
+
+설치 이후 project setup과 일상 skill 사용 순서는 [P2S 설치 직후 첫 사용 가이드](first-use-after-install.ko.md)를 참고한다.

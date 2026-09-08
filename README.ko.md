@@ -63,6 +63,8 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 
 JetBrains IDE의 Claude Code/Codex에 붙여넣어 사용할 수 있는 설치·확인 프롬프트는 [JetBrains IDE용 P2S 설치 프롬프트](docs/guides/jetbrains-ide-install-prompts.ko.md)를 참고하십시오.
 
+설치가 끝난 뒤 프로젝트를 연결하고 일상 작업을 시작하는 순서는 [P2S 설치 직후 첫 사용 가이드](docs/guides/first-use-after-install.ko.md)를 참고하십시오.
+
 제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
 
 ### 설치 범위: 컴퓨터 전체와 프로젝트별 적용

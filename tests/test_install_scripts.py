@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from p2s_coord import __version__
+
 ROOT = Path(__file__).parents[1]
 E2E_FIXTURE = ROOT / "tests" / "fixtures" / "math_play_adopt"
 PWSH = "pwsh"
@@ -138,6 +140,14 @@ def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
     return {f"{name}/{file.relative_to(path).as_posix()}": file.read_bytes()
             for name, path in (("install", locations.install), ("claude", locations.claude), ("codex", locations.codex))
             if path.exists() for file in path.rglob("*") if file.is_file()}
+
+
+def leave_owned_plugin_orphan(locations: InstallRoots) -> None:
+    shutil.rmtree(locations.install)
+    shutil.rmtree(locations.claude)
+    assert (locations.codex / ".p2s-owner.json").is_file()
+    assert not locations.install.exists()
+    assert not locations.claude.exists()
 
 
 def launcher_version(locations: InstallRoots) -> str:
@@ -1165,6 +1175,51 @@ def test_foreign_components_are_preserved(tmp_path: Path, foreign: str):
     assert result.returncode != 0
     assert snapshot_owned_install(locations) == before
     assert not (locations.install / "install-manifest.json").exists()
+
+
+def test_recover_rebuilds_marker_proven_partial_install(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    leave_owned_plugin_orphan(locations)
+
+    result = run_install(locations, "-Recover", check=False)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert launcher_version(locations).strip() == __version__
+    assert (locations.codex / ".p2s-owner.json").is_file()
+    assert (locations.claude / "p2s-coordination-consume" / "SKILL.md").is_file()
+    assert (locations.install / "install-manifest.json").is_file()
+
+
+def test_recover_refuses_foreign_plugin_without_mutation(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    locations.codex.mkdir(parents=True)
+    (locations.codex / "foreign.txt").write_bytes(b"foreign plugin\x00")
+    before = snapshot_owned_install(locations)
+
+    result = run_install(locations, "-Recover", check=False)
+
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
+    assert not locations.install.exists()
+    assert not locations.claude.exists()
+
+
+def test_recover_refuses_mismatched_owned_markers_without_mutation(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    shutil.rmtree(locations.install)
+    marker = locations.codex / ".p2s-owner.json"
+    payload = json.loads(marker.read_text(encoding="utf-8"))
+    payload["installationId"] = "different-installation-id"
+    marker.write_text(json.dumps(payload), encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_install(locations, "-Recover", check=False)
+
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
+    assert not locations.install.exists()
 
 
 def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):

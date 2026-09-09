@@ -335,3 +335,29 @@ def test_setup_preserves_invalid_existing_ledger_and_reports_diagnostics(tmp_pat
     unresolved = tuple(str(item).lower() for item in plan.metadata["unresolved"])
     assert any("ledger" in item for item in unresolved)
     assert any("root" in item for item in unresolved)
+
+
+def test_current_install_guides_use_absolute_launcher_and_safe_recovery_flow() -> None:
+    repository = Path(__file__).resolve().parents[1]
+    launcher = "$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\\bin\\p2s-coord.cmd'"
+    guides = {
+        "english readme": repository / "README.md",
+        "korean readme": repository / "README.ko.md",
+        "korean first-use guide": repository / "docs/guides/first-use-after-install.ko.md",
+        "jetbrains prompts": repository / "docs/guides/jetbrains-ide-install-prompts.ko.md",
+    }
+
+    for name, path in guides.items():
+        text = path.read_text(encoding="utf-8")
+        assert launcher in text, name
+        assert "PATH" in text, name
+        assert "-Recover" in text, name
+
+    jetbrains = guides["jetbrains prompts"].read_text(encoding="utf-8")
+    assert "recoverable-partial" in jetbrains
+    assert "자동 복구하지 말고" in jetbrains
+    assert "configure --selection" in jetbrains
+
+    first_use = guides["korean first-use guide"].read_text(encoding="utf-8")
+    assert "CONFIG_BASELINE" in first_use
+    assert "configure --selection" in first_use

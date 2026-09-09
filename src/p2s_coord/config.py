@@ -4,6 +4,8 @@ from typing import Any
 
 from .errors import ConfigError
 
+COORDINATION_VERSION = "1.0.0"
+
 
 _BUILTIN_PROFILES = {
     "read-only", "targeted-change", "contract-change", "repository-policy"
@@ -13,7 +15,7 @@ _BUILTIN_PROFILES = {
 def default_config() -> dict[str, Any]:
     return {
         "schemaVersion": 1,
-        "coordinationVersion": "1.0.0",
+        "coordinationVersion": COORDINATION_VERSION,
         "rootInstructionPaths": [],
         "documentRoutes": [],
         "verificationProfiles": {
@@ -61,8 +63,8 @@ def _validate_relative_paths(paths: list[str]) -> None:
 def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     if config.get("schemaVersion") != 1:
         raise ConfigError("schemaVersion must be 1")
-    if config.get("coordinationVersion") != "1.0.0":
-        raise ConfigError("coordinationVersion must be 1.0.0")
+    if config.get("coordinationVersion") != COORDINATION_VERSION:
+        raise ConfigError(f"coordinationVersion must be {COORDINATION_VERSION}")
     legacy = config.get("legacy", {})
     if not isinstance(legacy, dict) or legacy.get("state") not in {
         "legacy-active", "transition", "p2s-active"

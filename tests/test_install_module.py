@@ -28,7 +28,7 @@ def test_module_version_hash_and_ownership(tmp_path: Path):
     """)
     assert result.returncode == 0, result.stderr
     value = json.loads(result.stdout)
-    assert value['version'] == '1.0.0'
+    assert value['version'] == '1.0.1'
     assert value['hash'] == value['markedHash']
     assert len(value['hash']) == 64
     marker = json.loads((payload / '.p2s-owner.json').read_text())

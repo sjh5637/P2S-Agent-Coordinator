@@ -49,7 +49,22 @@ Set-Location -LiteralPath $CoordinatorRoot
 
 The runtime goes under `versions/<version>` with a launcher in `bin`; installation metadata lives in `$InstallRoot`. Six `p2s-*` skills go into `$ClaudeSkillsRoot`, and the plugin into `$CodexPluginRoot`. The installer **does not change PATH**. Installed CLI examples use the in-memory `$P2S` path and PowerShell's call operator `&`.
 
-Public install parameters are `-Scope CurrentUser`, `-Update`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, and `-CodexPluginRoot`. `-PythonLauncher` names a launcher accepting `-3 -c`, not an arbitrary Python executable. Custom roots must be distinct and nonoverlapping; reuse the exact roots for update and uninstall. Installing over an existing installation requires `-Update` and a strictly newer package.
+For the default location, the canonical installed launcher expression is:
+
+```powershell
+$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
+```
+
+Public install parameters are `-Scope CurrentUser`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, and `-CodexPluginRoot`. `-PythonLauncher` names a launcher accepting `-3 -c`, not an arbitrary Python executable. Custom roots must be distinct and nonoverlapping; reuse the exact roots for update and uninstall.
+
+| Installation state | Safe action |
+| --- | --- |
+| fresh | Run the normal install command. |
+| complete | Leave it unchanged, or use `-Update` only with a strictly newer package. |
+| `recoverable-partial` | Stop for user review; run `-Recover` only after explicit approval and only for marker-proven P2S components. |
+| foreign, marker mismatch, or unsafe | Do not delete, overwrite, or bypass ownership checks. Preserve the error for maintainer review. |
+
+`-Recover` is not an automatic reinstall or cleanup command, and cannot be combined with `-Update`. See the [JetBrains install prompts](docs/guides/jetbrains-ide-install-prompts.ko.md) and the [first-use guide](docs/guides/first-use-after-install.ko.md) for the review-first flow.
 
 ## Verify installation
 
@@ -60,7 +75,7 @@ Public install parameters are `-Scope CurrentUser`, `-Update`, `-PythonLauncher`
 & $P2S --repo $ProjectRoot doctor --setup --json
 ```
 
-At this HEAD, `version` prints `1.0.0`. Setup diagnostics report runtime, project configuration, Codex plugin, and Claude skills compatibility. A project not yet set up can report missing configuration; repeat after applying setup. `doctor --setup` discovers default installation locations, so custom-root diagnostics can report missing components even when your custom `$P2S` runs. Inspect the configured locations rather than interpreting this as a full custom-install ownership audit.
+At this HEAD, `version` prints `1.0.1`. Setup diagnostics report runtime, project configuration, Codex plugin, and Claude skills compatibility. A project not yet set up can report missing configuration; repeat after applying setup. `doctor --setup` discovers default installation locations, so custom-root diagnostics can report missing components even when your custom `$P2S` runs. Inspect the configured locations rather than interpreting this as a full custom-install ownership audit.
 
 ## Quick start: new project
 

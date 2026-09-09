@@ -168,7 +168,8 @@ def test_setup_preserves_crlf_and_writes_mode_aware_root_instructions(
     assert b"\n" not in agents.replace(b"\r\n", b"")
     text = agents.decode("utf-8")
     assert f"P2S mode: {expected_state}" in text
-    assert "p2s-coord context --path ." in text
+    assert "$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\\bin\\p2s-coord.cmd'" in text
+    assert "& $P2S --repo . context --path ." in text
     assert str(tmp_path.resolve()) not in text
     assert "implementer" in text.lower() and "handoff" in text.lower()
     assert "Claude" in text and "consume" in text and "finalize" in text

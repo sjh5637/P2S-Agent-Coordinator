@@ -42,10 +42,11 @@ def _root_block(state: str) -> str:
     return (
         "P2S coordination instructions are managed by .agent-coordination.\n"
         f"P2S mode: {state}.\n"
-        "Before work, run `p2s-coord context --path .`.\n"
-        "The implementer must hand off completed or paused work with `p2s-coord handoff`.\n"
-        "Claude must consume the handoff with `p2s-coord consume` and finalize it with "
-        "`p2s-coord finalize`."
+        "In PowerShell, set `$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\\bin\\p2s-coord.cmd'`.\n"
+        "Before work, run `& $P2S --repo . context --path .`.\n"
+        "The implementer must hand off completed or paused work with `& $P2S --repo . handoff`.\n"
+        "Claude must consume the handoff with `& $P2S --repo . consume` and finalize it with "
+        "`& $P2S --repo . finalize`."
     )
 
 

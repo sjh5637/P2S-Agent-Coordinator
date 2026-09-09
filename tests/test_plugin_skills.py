@@ -55,7 +55,9 @@ def test_every_skill_is_compact_and_points_to_cli() -> None:
     for text in texts.values():
         assert text.startswith("---\nname:")
         assert "description:" in text
-        assert "p2s-coord" in text
+        assert "$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\\bin\\p2s-coord.cmd'" in text
+        assert "& $P2S --repo <repository-root>" in text
+        assert "Run `p2s-coord" not in text
         assert len(text.encode("utf-8")) <= 4096
 
 

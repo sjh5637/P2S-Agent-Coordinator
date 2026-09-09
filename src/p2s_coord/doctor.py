@@ -14,6 +14,7 @@ from .bounded_subprocess import OutputTooLarge, run_bounded
 from . import __version__
 from .claims import ClaimService
 from .config import validate_config
+from .configuration_service import readiness
 from .errors import ConfigError, ConflictError, GitError
 from .finalize_service import (_json, _read_handoff, _consume_metadata, _read_archive,
     _artifact_fingerprint, _ledger_text, _ledger_generation, _safe_ledger_archive,
@@ -180,6 +181,18 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
     coordination_version = config.get("coordinationVersion") if config else None
     schema_version = config.get("schemaVersion") if config else None
     config_compatible = coordination_version == __version__ and schema_version == 1
+    readiness_state = None
+    warnings: list[dict[str, str]] = []
+    if config is not None:
+        try:
+            readiness_state = readiness(validate_config(config))
+        except ConfigError:
+            readiness_state = None
+    if readiness_state == "baseline":
+        warnings.append({
+            "code": "CONFIG_BASELINE",
+            "message": "Project coordination is installed but document routes or verification profiles still need review.",
+        })
 
     plugin_root = _setup_root(
         "P2S_CODEX_PLUGIN_ROOT", ".codex", "plugins", "p2s-agent-coordination"
@@ -221,6 +234,7 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
             "schemaVersion": schema_version,
             "coordinationVersion": coordination_version,
             "compatible": config_compatible,
+            "readiness": readiness_state,
         },
         "codexPlugin": {
             "present": plugin_present,
@@ -232,6 +246,7 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
             "compatible": skills_compatible,
         },
         "issues": [asdict(issue) for issue in result.issues],
+        "warnings": warnings,
         "exitCode": result.exit_code,
     }
 

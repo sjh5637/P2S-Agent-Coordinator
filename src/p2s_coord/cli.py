@@ -12,6 +12,7 @@ from typing import Any
 
 from p2s_coord import __version__
 from p2s_coord.claims import ClaimRequest, ClaimService
+from p2s_coord.configuration_service import build_configuration_plan
 from p2s_coord.config import load_config
 from p2s_coord.context_service import build_context
 from p2s_coord.doctor import run_doctor, setup_diagnostics
@@ -49,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup = subparsers.add_parser("setup")
     setup.add_argument("--mode", choices=("new", "adopt", "repair"), required=True)
     setup.add_argument("--apply", metavar="PLAN_ID")
+
+    configure = subparsers.add_parser("configure")
+    configure.add_argument("--selection", type=Path, required=True)
+    configure.add_argument("--apply", metavar="PLAN_ID")
 
     context = subparsers.add_parser("context")
     context.add_argument("--path", action="append", default=[])
@@ -163,6 +168,12 @@ def _claim_expiry(config: dict[str, Any], now: datetime) -> datetime:
 
 def handle_setup(args: argparse.Namespace) -> int:
     return _apply_or_print(build_setup_plan(args.repo, args.mode), args.apply)
+
+
+def handle_configure(args: argparse.Namespace) -> int:
+    return _apply_or_print(
+        build_configuration_plan(args.repo, args.selection), args.apply
+    )
 
 
 def handle_context(args: argparse.Namespace) -> int:
@@ -307,6 +318,7 @@ def handle_doctor(args: argparse.Namespace) -> int:
                     [
                         f"runtime: {payload['runtime']['installedVersion'] or 'missing'}",
                         f"config: {payload['config']['coordinationVersion'] or 'missing'}",
+                        f"readiness: {payload['config']['readiness'] or 'missing'}",
                         f"codex plugin: {'ok' if payload['codexPlugin']['compatible'] else 'incompatible'}",
                         f"claude skills: {'ok' if payload['claudeSkills']['compatible'] else 'missing'}",
                     ]
@@ -340,6 +352,7 @@ def handle_detach(args: argparse.Namespace) -> int:
 def dispatch(namespace: argparse.Namespace) -> int:
     handlers = {
         "setup": handle_setup,
+        "configure": handle_configure,
         "context": handle_context,
         "claim": handle_claim,
         "renew": handle_renew,

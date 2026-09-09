@@ -5,6 +5,11 @@ from typing import Any
 from .errors import ConfigError
 
 
+_BUILTIN_PROFILES = {
+    "read-only", "targeted-change", "contract-change", "repository-policy"
+}
+
+
 def default_config() -> dict[str, Any]:
     return {
         "schemaVersion": 1,
@@ -16,6 +21,10 @@ def default_config() -> dict[str, Any]:
             "targeted-change": {"requiredCommands": []},
             "contract-change": {"requiredCommands": []},
             "repository-policy": {"requiredCommands": []},
+        },
+        "readiness": {
+            "documentRoutesReviewed": False,
+            "verificationProfilesReviewed": [],
         },
         "claimPolicy": {
             "requiredWhenFileCountAtLeast": 2,
@@ -68,11 +77,19 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
     profiles = config.get("verificationProfiles")
     if not isinstance(profiles, dict):
         raise ConfigError("verificationProfiles must be an object")
-    required_profiles = {
-        "read-only", "targeted-change", "contract-change", "repository-policy"
-    }
-    if not required_profiles.issubset(profiles):
+    if not _BUILTIN_PROFILES.issubset(profiles):
         raise ConfigError("verificationProfiles must include all built-in profiles")
+    for name, profile in profiles.items():
+        if not isinstance(profile, dict):
+            raise ConfigError("verification profile must be an object")
+        commands = profile.get("requiredCommands")
+        if not isinstance(commands, list) or any(
+            not isinstance(command, str) or not command.strip()
+            for command in commands
+        ):
+            raise ConfigError("verification profile requiredCommands must be strings")
+        if len(set(commands)) != len(commands):
+            raise ConfigError("verification profile requiredCommands must be unique")
     routes = config.get("documentRoutes")
     if not isinstance(routes, list):
         raise ConfigError("documentRoutes must be a list")
@@ -99,6 +116,25 @@ def validate_config(config: dict[str, Any]) -> dict[str, Any]:
         profile = route.get("verificationProfile")
         if profile not in profiles:
             raise ConfigError("document route verificationProfile must exist in verificationProfiles")
+
+    readiness = config.get("readiness")
+    if readiness is None:
+        readiness = {
+            "documentRoutesReviewed": False,
+            "verificationProfilesReviewed": [],
+        }
+        config["readiness"] = readiness
+    if not isinstance(readiness, dict):
+        raise ConfigError("readiness must be an object")
+    if not isinstance(readiness.get("documentRoutesReviewed"), bool):
+        raise ConfigError("readiness.documentRoutesReviewed must be a boolean")
+    reviewed_profiles = readiness.get("verificationProfilesReviewed")
+    if (
+        not isinstance(reviewed_profiles, list)
+        or any(profile not in _BUILTIN_PROFILES for profile in reviewed_profiles)
+        or len(set(reviewed_profiles)) != len(reviewed_profiles)
+    ):
+        raise ConfigError("readiness.verificationProfilesReviewed must name unique built-in profiles")
 
     output_budget = config.get("outputBudget", {})
     if not isinstance(output_budget, dict):

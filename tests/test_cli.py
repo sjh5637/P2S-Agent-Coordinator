@@ -20,6 +20,7 @@ ROOT = Path(__file__).parents[1]
     ("arguments", "command"),
     [
         (["setup", "--mode", "adopt"], "setup"),
+        (["configure", "--selection", "selection.json"], "configure"),
         (["context", "--path", "lib/a.py"], "context"),
         (["claim", "--work-key", "a", "--agent", "codex", "--path", "lib/a.py", "--summary", "a"], "claim"),
         (["renew", "--work-key", "a", "--token", "secret"], "renew"),
@@ -144,6 +145,41 @@ def test_stale_setup_plan_is_rejected_without_overwriting_new_state(git_repo: Pa
     assert completed.returncode == 1
     assert instructions.read_text(encoding="utf-8") == "new user instructions\n"
     assert not (git_repo / ".agent-coordination").exists()
+
+
+def test_configure_plan_requires_matching_apply_and_reports_readiness(git_repo: Path) -> None:
+    _setup(git_repo)
+    selection = git_repo / "selection.json"
+    selection.write_text(
+        json.dumps(
+            {
+                "rootInstructionPaths": ["CLAUDE.md"],
+                "documentRoutes": [],
+                "verificationProfiles": {
+                    "targeted-change": {"requiredCommands": ["npm run lint"]}
+                },
+                "documentRoutesReviewed": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = git_repo / ".agent-coordination/config.json"
+    before = config.read_bytes()
+
+    planned = _cli(git_repo, "configure", "--selection", str(selection))
+
+    assert planned.returncode == 0, planned.stderr
+    payload = json.loads(planned.stdout)
+    assert payload["readinessBefore"] == "baseline"
+    assert payload["readinessAfter"] == "ready"
+    assert config.read_bytes() == before
+    applied = _cli(
+        git_repo, "configure", "--selection", str(selection), "--apply", payload["planId"]
+    )
+    assert applied.returncode == 0, applied.stderr
+    setup = json.loads(_cli(git_repo, "doctor", "--setup", "--json").stdout)
+    assert setup["config"]["readiness"] == "ready"
+    assert setup["warnings"] == []
 
 
 def test_migrate_and_detach_plan_modes_are_read_only(git_repo: Path) -> None:
@@ -611,6 +647,7 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert payload["config"] == {
         "compatible": True,
         "coordinationVersion": "1.0.0",
+        "readiness": "baseline",
         "schemaVersion": 1,
     }
     assert payload["codexPlugin"] == {
@@ -621,6 +658,10 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert payload["claudeSkills"]["compatible"] is True
     assert payload["claudeSkills"]["missing"] == []
     assert payload["issues"] == []
+    assert payload["warnings"] == [{
+        "code": "CONFIG_BASELINE",
+        "message": "Project coordination is installed but document routes or verification profiles still need review.",
+    }]
 
     (plugin / ".codex-plugin/plugin.json").unlink()
     incompatible = _cli(git_repo, "doctor", "--setup", "--json")

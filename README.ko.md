@@ -45,7 +45,22 @@ Set-Location -LiteralPath $CoordinatorRoot
 & .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
 ```
 
-installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합니다. 공개 install 옵션은 `-Scope`, `-Update`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
+installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합니다. 기본 경로의 표준 launcher 표현은 아래와 같습니다.
+
+```powershell
+$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
+```
+
+공개 install 옵션은 `-Scope`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
+
+| 설치 상태 | 안전한 다음 단계 |
+| --- | --- |
+| fresh | 일반 설치를 실행합니다. |
+| complete | 그대로 두거나, 더 높은 package version일 때만 `-Update`를 사용합니다. |
+| `recoverable-partial` | 사용자 검토·명시적 승인 전 중단합니다. P2S marker로 소유 확인된 component에만 `-Recover`를 사용합니다. |
+| foreign·marker 불일치·unsafe | 삭제·덮어쓰기·ownership 우회를 하지 말고 오류를 보존합니다. |
+
+`-Recover`는 자동 재설치나 정리 명령이 아니며 `-Update`와 함께 쓸 수 없습니다. 실제 설치·복구 prompt는 [JetBrains IDE용 P2S 설치 프롬프트](docs/guides/jetbrains-ide-install-prompts.ko.md), 설치 후 프로젝트 연결은 [P2S 설치 직후 첫 사용 가이드](docs/guides/first-use-after-install.ko.md)를 참고하십시오.
 
 ### 설치 범위: 컴퓨터 전체와 프로젝트별 적용
 
@@ -64,22 +79,6 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 JetBrains IDE의 Claude Code/Codex에 붙여넣어 사용할 수 있는 설치·확인 프롬프트는 [JetBrains IDE용 P2S 설치 프롬프트](docs/guides/jetbrains-ide-install-prompts.ko.md)를 참고하십시오.
 
 설치가 끝난 뒤 프로젝트를 연결하고 일상 작업을 시작하는 순서는 [P2S 설치 직후 첫 사용 가이드](docs/guides/first-use-after-install.ko.md)를 참고하십시오.
-
-제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
-
-### 설치 범위: 컴퓨터 전체와 프로젝트별 적용
-
-`install.ps1 -Scope CurrentUser`는 **현재 Windows 사용자 계정에 한 번** 설치합니다. 이 단계는 대상 프로젝트의 코드나 기록을 변경하지 않습니다.
-
-| 구성요소 | 설치 위치 | 범위 |
-| --- | --- | --- |
-| P2S runtime·`p2s-coord.cmd` | `$InstallRoot` | 내 계정의 모든 프로젝트에서 사용 가능 |
-| Codex plugin·skills | `$CodexPluginRoot` 및 Codex user skill 위치 | Codex가 어느 프로젝트에서든 사용할 수 있음 |
-| Claude Code skills | `$ClaudeSkillsRoot` | Claude Code가 어느 프로젝트에서든 사용할 수 있음 |
-| 협업 config·runtime·archive·ledger | `<프로젝트>\.agent-coordination` | 해당 프로젝트에만 적용 |
-| managed `AGENTS.md`/`CLAUDE.md` block | `<프로젝트>` 루트 | 해당 프로젝트에만 적용 |
-
-따라서 도구는 한 번 설치하고, 필요한 프로젝트마다 별도로 `setup`을 적용합니다. 기존 프로젝트는 `setup --mode adopt`, 새 프로젝트는 `setup --mode new`를 사용합니다. 설치만으로는 어느 프로젝트도 변경되지 않습니다. Claude Code의 로컬 skill은 사용자 전체 설치이지만, 브라우저의 Claude/ChatGPT 대화가 이 폴더를 자동으로 읽는 것은 아닙니다.
 
 제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
 

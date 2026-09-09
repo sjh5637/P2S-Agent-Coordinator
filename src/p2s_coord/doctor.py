@@ -13,7 +13,8 @@ import subprocess
 from .bounded_subprocess import OutputTooLarge, run_bounded
 from . import __version__
 from .claims import ClaimService
-from .config import validate_config
+from .config import COORDINATION_VERSION, validate_config
+from .configuration_service import readiness
 from .errors import ConfigError, ConflictError, GitError
 from .finalize_service import (_json, _read_handoff, _consume_metadata, _read_archive,
     _artifact_fingerprint, _ledger_text, _ledger_generation, _safe_ledger_archive,
@@ -179,7 +180,19 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
     config = _setup_json(config_path, "configuration")
     coordination_version = config.get("coordinationVersion") if config else None
     schema_version = config.get("schemaVersion") if config else None
-    config_compatible = coordination_version == __version__ and schema_version == 1
+    config_compatible = coordination_version == COORDINATION_VERSION and schema_version == 1
+    readiness_state = None
+    warnings: list[dict[str, str]] = []
+    if config is not None:
+        try:
+            readiness_state = readiness(validate_config(config))
+        except ConfigError:
+            readiness_state = None
+    if readiness_state == "baseline":
+        warnings.append({
+            "code": "CONFIG_BASELINE",
+            "message": "Project coordination is installed but document routes or verification profiles still need review.",
+        })
 
     plugin_root = _setup_root(
         "P2S_CODEX_PLUGIN_ROOT", ".codex", "plugins", "p2s-agent-coordination"
@@ -221,6 +234,7 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
             "schemaVersion": schema_version,
             "coordinationVersion": coordination_version,
             "compatible": config_compatible,
+            "readiness": readiness_state,
         },
         "codexPlugin": {
             "present": plugin_present,
@@ -232,6 +246,7 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
             "compatible": skills_compatible,
         },
         "issues": [asdict(issue) for issue in result.issues],
+        "warnings": warnings,
         "exitCode": result.exit_code,
     }
 
@@ -268,8 +283,12 @@ def run_doctor(repo: Path) -> DoctorResult:
         config = _json(_read(config_path), "configuration", reject_duplicates=True)
         if not isinstance(config, dict):
             raise ConfigError("not config object")
-        if config.get("coordinationVersion") != "1.0.0":
-            add("VERSION_MISMATCH", "Configuration coordinationVersion must be 1.0.0.", config_path)
+        if config.get("coordinationVersion") != COORDINATION_VERSION:
+            add(
+                "VERSION_MISMATCH",
+                f"Configuration coordinationVersion must be {COORDINATION_VERSION}.",
+                config_path,
+            )
         budget = config.get("outputBudget")
         if not isinstance(budget, dict) or type(budget.get("contextBytes")) is not int or budget["contextBytes"] != 8192:
             add("CONTEXT_BUDGET", "Configured contextBytes must be 8192.", config_path)

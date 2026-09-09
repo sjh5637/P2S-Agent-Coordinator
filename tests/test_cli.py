@@ -20,6 +20,7 @@ ROOT = Path(__file__).parents[1]
     ("arguments", "command"),
     [
         (["setup", "--mode", "adopt"], "setup"),
+        (["configure", "--selection", "selection.json"], "configure"),
         (["context", "--path", "lib/a.py"], "context"),
         (["claim", "--work-key", "a", "--agent", "codex", "--path", "lib/a.py", "--summary", "a"], "claim"),
         (["renew", "--work-key", "a", "--token", "secret"], "renew"),
@@ -146,6 +147,41 @@ def test_stale_setup_plan_is_rejected_without_overwriting_new_state(git_repo: Pa
     assert not (git_repo / ".agent-coordination").exists()
 
 
+def test_configure_plan_requires_matching_apply_and_reports_readiness(git_repo: Path) -> None:
+    _setup(git_repo)
+    selection = git_repo / "selection.json"
+    selection.write_text(
+        json.dumps(
+            {
+                "rootInstructionPaths": ["CLAUDE.md"],
+                "documentRoutes": [],
+                "verificationProfiles": {
+                    "targeted-change": {"requiredCommands": ["npm run lint"]}
+                },
+                "documentRoutesReviewed": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    config = git_repo / ".agent-coordination/config.json"
+    before = config.read_bytes()
+
+    planned = _cli(git_repo, "configure", "--selection", str(selection))
+
+    assert planned.returncode == 0, planned.stderr
+    payload = json.loads(planned.stdout)
+    assert payload["readinessBefore"] == "baseline"
+    assert payload["readinessAfter"] == "ready"
+    assert config.read_bytes() == before
+    applied = _cli(
+        git_repo, "configure", "--selection", str(selection), "--apply", payload["planId"]
+    )
+    assert applied.returncode == 0, applied.stderr
+    setup = json.loads(_cli(git_repo, "doctor", "--setup", "--json").stdout)
+    assert setup["config"]["readiness"] == "ready"
+    assert setup["warnings"] == []
+
+
 def test_migrate_and_detach_plan_modes_are_read_only(git_repo: Path) -> None:
     _setup(git_repo)
     before = _public_snapshot(git_repo)
@@ -240,7 +276,7 @@ def test_output_contract_separates_human_and_machine_commands(git_repo: Path) ->
 
     version = _cli(git_repo, "version")
     assert version.returncode == 0, version.stderr
-    assert version.stdout == "1.0.0\n"
+    assert version.stdout == "1.0.1\n"
 
 
 def test_wrong_owner_token_is_not_echoed_and_returns_conflict(git_repo: Path) -> None:
@@ -557,7 +593,7 @@ def test_finalize_then_reopen_commands_complete_a_generation(git_repo: Path) -> 
 def test_doctor_json_and_version_have_stable_machine_output(git_repo: Path) -> None:
     version = _cli(git_repo, "version")
     assert version.returncode == 0
-    assert version.stdout == "1.0.0\n"
+    assert version.stdout == "1.0.1\n"
 
     doctor = _cli(git_repo, "doctor", "--json")
     assert doctor.returncode == 2
@@ -570,16 +606,16 @@ def test_doctor_setup_reports_installed_component_compatibility(
 ) -> None:
     _setup(git_repo)
     install = tmp_path / "install"
-    runtime = install / "versions/1.0.0"
+    runtime = install / "versions/1.0.1"
     runtime.mkdir(parents=True)
     (install / "current.json").write_text(
-        json.dumps({"version": "1.0.0", "runtime": str(runtime)}),
+        json.dumps({"version": "1.0.1", "runtime": str(runtime)}),
         encoding="utf-8",
     )
     plugin = tmp_path / "codex-plugin"
     (plugin / ".codex-plugin").mkdir(parents=True)
     (plugin / ".codex-plugin/plugin.json").write_text(
-        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.0"}),
+        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.1"}),
         encoding="utf-8",
     )
     claude = tmp_path / "claude-skills"
@@ -606,21 +642,26 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert setup.returncode == 0, setup.stderr
     assert set(normal) == {"issues"}
     assert payload["mode"] == "setup"
-    assert payload["runtime"]["packageVersion"] == "1.0.0"
-    assert payload["runtime"]["installedVersion"] == "1.0.0"
+    assert payload["runtime"]["packageVersion"] == "1.0.1"
+    assert payload["runtime"]["installedVersion"] == "1.0.1"
     assert payload["config"] == {
         "compatible": True,
         "coordinationVersion": "1.0.0",
+        "readiness": "baseline",
         "schemaVersion": 1,
     }
     assert payload["codexPlugin"] == {
         "compatible": True,
         "present": True,
-        "version": "1.0.0",
+        "version": "1.0.1",
     }
     assert payload["claudeSkills"]["compatible"] is True
     assert payload["claudeSkills"]["missing"] == []
     assert payload["issues"] == []
+    assert payload["warnings"] == [{
+        "code": "CONFIG_BASELINE",
+        "message": "Project coordination is installed but document routes or verification profiles still need review.",
+    }]
 
     (plugin / ".codex-plugin/plugin.json").unlink()
     incompatible = _cli(git_repo, "doctor", "--setup", "--json")
@@ -628,11 +669,11 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert json.loads(incompatible.stdout)["codexPlugin"]["present"] is False
 
     (plugin / ".codex-plugin/plugin.json").write_text(
-        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.0"}),
+        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.1"}),
         encoding="utf-8",
     )
     (install / "current.json").write_text(
-        json.dumps({"version": "1.0.0", "runtime": str(tmp_path)}),
+        json.dumps({"version": "1.0.1", "runtime": str(tmp_path)}),
         encoding="utf-8",
     )
     invalid_runtime = _cli(git_repo, "doctor", "--setup", "--json")

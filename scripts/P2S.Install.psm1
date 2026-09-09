@@ -74,6 +74,62 @@ function Assert-P2SOwnedDirectory([string]$Path, [string]$InstallationId, [strin
     if ((Get-P2SDirectoryHash $Path) -ne $ExpectedHash) { throw "Owned content was modified: $Path" }
 }
 
+function Get-P2SOwnedMarker([string]$Path) {
+    $MarkerPath = Join-Path $Path '.p2s-owner.json'
+    try {
+        $Marker = Get-Content -Raw -LiteralPath $MarkerPath | ConvertFrom-Json -AsHashtable -NoEnumerate
+        if (-not (Test-P2SExactObjectKeys $Marker @(
+            'schemaVersion', 'installationId', 'payloadHash'
+        ))) { throw 'owner marker must contain exactly the required fields' }
+        $MarkerGuid = [guid]::Empty
+        if ($Marker.schemaVersion -isnot [long] -or $Marker.schemaVersion -ne 1 -or
+            $Marker.installationId -isnot [string] -or
+            [string]::IsNullOrWhiteSpace($Marker.installationId) -or
+            -not [guid]::TryParse($Marker.installationId, [ref]$MarkerGuid) -or
+            $MarkerGuid -eq [guid]::Empty -or
+            $Marker.payloadHash -isnot [string] -or
+            $Marker.payloadHash -notmatch '^[a-f0-9]{64}$') {
+            throw 'owner marker has an invalid schema, installation ID, or payload hash'
+        }
+        Assert-P2SOwnedDirectory $Path $Marker.installationId $Marker.payloadHash
+        return $Marker
+    } catch { throw "Invalid P2S owner marker at ${Path}: $($_.Exception.Message)" }
+}
+
+function Get-P2SInstallationState(
+    [string]$InstallRoot,
+    [string]$ManifestPath,
+    [string]$CurrentPath,
+    [string]$CodexPluginRoot,
+    [string[]]$SkillTargets
+) {
+    if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) {
+        return @{ state = 'complete'; reason = ''; installationId = ''; ownedTargets = @() }
+    }
+    if (Test-Path -LiteralPath $InstallRoot) {
+        return @{ state = 'unsafe'; reason = 'InstallRoot exists without a valid P2S install manifest'; installationId = ''; ownedTargets = @() }
+    }
+    $ExistingTargets = @(@($CodexPluginRoot) + @($SkillTargets) | Where-Object {
+        Test-Path -LiteralPath $_
+    })
+    if ($ExistingTargets.Count -eq 0) {
+        return @{ state = 'fresh'; reason = ''; installationId = ''; ownedTargets = @() }
+    }
+    $Markers = [Collections.Generic.List[hashtable]]::new()
+    try {
+        foreach ($Target in $ExistingTargets) {
+            $Markers.Add((Get-P2SOwnedMarker $Target))
+        }
+    } catch {
+        return @{ state = 'unsafe'; reason = $_.Exception.Message; installationId = ''; ownedTargets = @() }
+    }
+    $InstallationIds = @($Markers | ForEach-Object { $_.installationId } | Select-Object -Unique)
+    if ($InstallationIds.Count -ne 1) {
+        return @{ state = 'unsafe'; reason = 'P2S-owned partial components have different installation IDs'; installationId = ''; ownedTargets = @() }
+    }
+    return @{ state = 'recoverable-partial'; reason = 'P2S-owned components remain without an installation manifest'; installationId = $InstallationIds[0]; ownedTargets = $ExistingTargets }
+}
+
 function Test-P2SExactObjectKeys($Value, [string[]]$RequiredKeys) {
     if ($Value -isnot [Collections.IDictionary] -or $Value.Count -ne $RequiredKeys.Count) {
         return $false

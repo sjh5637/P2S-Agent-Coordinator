@@ -2,6 +2,7 @@
 param(
     [ValidateSet('CurrentUser')][string]$Scope = 'CurrentUser',
     [switch]$Update,
+    [switch]$Recover,
     [Parameter(DontShow)][ValidateSet('AfterStage', 'AfterPluginSwap')][string]$TestFailurePoint,
     [string]$PythonLauncher = 'py',
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
@@ -25,6 +26,7 @@ for ($I = 0; $I -lt $AllRoots.Count; $I++) {
         }
     }
 }
+if ($Update -and $Recover) { throw '-Update and -Recover cannot be used together' }
 $SourceRoot = Split-Path -Parent $PSScriptRoot
 $Version = Get-P2SPackageVersion $SourceRoot
 $Python = Resolve-P2SPython $PythonLauncher
@@ -37,9 +39,11 @@ $Skills = @(Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'templates\claude\
 if ($Skills.Count -ne 6) { throw 'The package must contain exactly six Claude skills' }
 $SkillTargets = @($Skills | ForEach-Object { Assert-P2SChildPath (Join-Path $ClaudeSkillsRoot $_.Name) $ClaudeSkillsRoot 'Claude skill' })
 $Prior = $null
-if (Test-Path -LiteralPath $ManifestPath) {
+$InstallState = Get-P2SInstallationState $InstallRoot $ManifestPath $CurrentPath $CodexPluginRoot $SkillTargets
+if ($InstallState.state -eq 'complete') {
     $Prior = Read-P2SManifest $ManifestPath
     if (-not $Update) { throw 'An installation already exists; use -Update' }
+    if ($Recover) { throw '-Recover requires a partial P2S installation' }
     if ([version]$Version -le [version]$Prior.packageVersion) { throw 'Update requires a strictly greater package version' }
     if ($Prior.components.launcher.path -ne $BinTarget -or $Prior.components.codexPlugin.path -ne $CodexPluginRoot -or
         $Prior.components.runtime.path -ne (Join-Path $VersionsRoot $Prior.packageVersion)) {
@@ -55,12 +59,17 @@ if (Test-Path -LiteralPath $ManifestPath) {
         Assert-P2SOwnedDirectory $Entry.path $Prior.installationId $Entry.payloadHash
     }
     if (-not (Test-Path -LiteralPath $CurrentPath -PathType Leaf)) { throw 'Missing current installation pointer' }
-} else {
+} elseif ($InstallState.state -eq 'fresh') {
     if ($Update) { throw '-Update requires an existing installation manifest' }
-    if (Test-Path -LiteralPath $InstallRoot) { throw 'InstallRoot exists without a valid P2S install manifest' }
+    if ($Recover) { throw '-Recover requires a partial P2S installation' }
     foreach ($Destination in @($CodexPluginRoot) + $SkillTargets) {
         if (Test-Path -LiteralPath $Destination) { throw "Foreign component has no matching P2S owner manifest: $Destination" }
     }
+} elseif ($InstallState.state -eq 'recoverable-partial') {
+    if ($Update) { throw '-Update requires a complete installation manifest' }
+    if (-not $Recover) { throw 'A recoverable partial P2S installation exists; use -Recover after explicit approval' }
+} else {
+    throw "Unsafe P2S installation state: $($InstallState.reason)"
 }
 if (Test-Path -LiteralPath $RuntimeTarget) { throw "Runtime target already exists: $RuntimeTarget" }
 $InstallationId = if ($Prior) { $Prior.installationId } else { [guid]::NewGuid().ToString() }

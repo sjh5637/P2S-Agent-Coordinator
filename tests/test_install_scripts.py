@@ -1222,6 +1222,39 @@ def test_recover_refuses_mismatched_owned_markers_without_mutation(tmp_path: Pat
     assert not locations.install.exists()
 
 
+def test_recover_requires_explicit_flag_and_rejects_update(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    leave_owned_plugin_orphan(locations)
+    before = snapshot_owned_install(locations)
+
+    default_result = run_install(locations, check=False)
+    update_result = run_install(locations, "-Update", check=False)
+
+    assert default_result.returncode != 0
+    assert "-Recover" in default_result.stderr
+    assert update_result.returncode != 0
+    assert "complete installation manifest" in update_result.stderr
+    assert snapshot_owned_install(locations) == before
+
+
+def test_recover_rolls_back_after_plugin_swap_failure(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    leave_owned_plugin_orphan(locations)
+    before = snapshot_owned_install(locations)
+
+    result = run_install(
+        locations, "-Recover", "-TestFailurePoint", "AfterPluginSwap", check=False
+    )
+
+    assert result.returncode != 0
+    assert "injected failure AfterPluginSwap" in result.stderr
+    assert snapshot_owned_install(locations) == before
+    assert not locations.install.exists()
+    assert not locations.claude.exists()
+
+
 def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)

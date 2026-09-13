@@ -151,9 +151,11 @@ def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
 def leave_owned_plugin_orphan(locations: InstallRoots) -> None:
     shutil.rmtree(locations.install)
     shutil.rmtree(locations.claude)
+    shutil.rmtree(locations.codex_skills)
     assert (locations.codex / ".p2s-owner.json").is_file()
     assert not locations.install.exists()
     assert not locations.claude.exists()
+    assert not locations.codex_skills.exists()
 
 
 def launcher_version(locations: InstallRoots) -> str:
@@ -1299,6 +1301,62 @@ def test_fresh_install_writes_codex_standalone_skill_inventory(tmp_path: Path) -
         assert target.parent == locations.codex_skills
         assert (target / "SKILL.md").is_file()
         assert (target / ".p2s-owner.json").is_file()
+
+
+def test_install_and_recover_preserve_unrelated_codex_standalone_skill(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    user_skill = locations.codex_skills / "my-personal-skill" / "SKILL.md"
+    user_skill.parent.mkdir(parents=True)
+    user_skill.write_text("private skill", encoding="utf-8")
+
+    run_install(locations)
+    shutil.rmtree(locations.install)
+    blocked = run_install(locations, check=False)
+    assert blocked.returncode != 0
+    assert "use -Recover" in blocked.stderr
+    run_install(locations, "-Recover")
+
+    assert user_skill.read_text(encoding="utf-8") == "private skill"
+
+
+def test_fresh_install_refuses_foreign_codex_standalone_skill(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    foreign = locations.codex_skills / "p2s-coordination-start" / "SKILL.md"
+    foreign.parent.mkdir(parents=True)
+    foreign.write_text("foreign skill", encoding="utf-8")
+
+    result = run_install(locations, check=False)
+
+    assert result.returncode != 0
+    assert foreign.read_text(encoding="utf-8") == "foreign skill"
+
+
+def test_uninstall_removes_only_owned_codex_standalone_skills(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    user_skill = locations.codex_skills / "my-personal-skill" / "SKILL.md"
+    user_skill.parent.mkdir(parents=True)
+    user_skill.write_text("preserve", encoding="utf-8")
+    run_install(locations)
+    manifest = json.loads((locations.install / "install-manifest.json").read_text())
+
+    run_uninstall(locations)
+
+    assert user_skill.read_text(encoding="utf-8") == "preserve"
+    assert all(not Path(entry["path"]).exists() for entry in manifest["components"]["codexSkills"])
+
+
+def test_uninstall_refuses_modified_owned_codex_standalone_skill_before_mutation(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+    manifest = json.loads((locations.install / "install-manifest.json").read_text())
+    target = Path(manifest["components"]["codexSkills"][0]["path"])
+    (target / "SKILL.md").write_text("modified", encoding="utf-8")
+    before = snapshot_owned_install(locations)
+
+    result = run_uninstall(locations, check=False)
+
+    assert result.returncode != 0
+    assert snapshot_owned_install(locations) == before
 
 
 def test_launcher_rejects_python_path_that_disagrees_with_current_json(tmp_path: Path):

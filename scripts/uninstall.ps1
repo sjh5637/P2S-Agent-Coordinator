@@ -4,6 +4,7 @@ param(
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
     [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination",
+    [string]$CodexSkillsRoot = "$env:USERPROFILE\.agents\skills",
     [Parameter(DontShow)][ValidateSet(
         'CodexPlugin', 'InstallManifest', 'InstallManifestRestoreCollision',
         'InstallManifestRestoreDirectoryCollision',
@@ -153,7 +154,8 @@ function Remove-P2SEmptyDirectory([string]$Path, [string]$Label) {
 $InstallRoot = Assert-P2SSafeRoot $InstallRoot 'InstallRoot'
 $ClaudeSkillsRoot = Assert-P2SSafeRoot $ClaudeSkillsRoot 'ClaudeSkillsRoot'
 $CodexPluginRoot = Assert-P2SSafeRoot $CodexPluginRoot 'CodexPluginRoot'
-$AllRoots = @($InstallRoot, $ClaudeSkillsRoot, $CodexPluginRoot)
+$CodexSkillsRoot = Assert-P2SSafeRoot $CodexSkillsRoot 'CodexSkillsRoot'
+$AllRoots = @($InstallRoot, $ClaudeSkillsRoot, $CodexPluginRoot, $CodexSkillsRoot)
 for ($I = 0; $I -lt $AllRoots.Count; $I++) {
     for ($J = 0; $J -lt $AllRoots.Count; $J++) {
         if ($I -ne $J -and ($AllRoots[$I] -eq $AllRoots[$J] -or
@@ -191,6 +193,7 @@ if (-not (Test-P2SSamePath $Manifest.components.launcher.path $ExpectedLauncher)
 }
 
 $SkillEntries = @($Manifest.components.claudeSkills)
+$CodexSkillEntries = @($Manifest.components.codexSkills)
 $ValidatedEntries = [Collections.Generic.List[hashtable]]::new()
 $ValidatedEntries.Add(@{label = 'launcher'; path = $ExpectedLauncher; entry = $Manifest.components.launcher})
 $ValidatedEntries.Add(@{label = 'runtime'; path = $ExpectedRuntime; entry = $Manifest.components.runtime})
@@ -199,6 +202,11 @@ foreach ($Entry in $SkillEntries) {
     $SkillPath = Assert-P2SSafeRoot $Entry.path 'Claude skill'
     $SkillPath = Assert-P2SChildPath $SkillPath $ClaudeSkillsRoot 'Claude skill'
     $ValidatedEntries.Add(@{label = 'Claude skill'; path = $SkillPath; entry = $Entry})
+}
+foreach ($Entry in $CodexSkillEntries) {
+    $SkillPath = Assert-P2SSafeRoot $Entry.path 'Codex standalone skill'
+    $SkillPath = Assert-P2SChildPath $SkillPath $CodexSkillsRoot 'Codex standalone skill'
+    $ValidatedEntries.Add(@{label = 'Codex standalone skill'; path = $SkillPath; entry = $Entry})
 }
 
 $SeenPaths = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

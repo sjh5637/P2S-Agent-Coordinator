@@ -101,7 +101,8 @@ function Get-P2SInstallationState(
     [string]$ManifestPath,
     [string]$CurrentPath,
     [string]$CodexPluginRoot,
-    [string[]]$SkillTargets
+    [string[]]$SkillTargets,
+    [string[]]$CodexSkillTargets
 ) {
     if (Test-Path -LiteralPath $ManifestPath -PathType Leaf) {
         return @{ state = 'complete'; reason = ''; installationId = ''; ownedTargets = @() }
@@ -109,7 +110,7 @@ function Get-P2SInstallationState(
     if (Test-Path -LiteralPath $InstallRoot) {
         return @{ state = 'unsafe'; reason = 'InstallRoot exists without a valid P2S install manifest'; installationId = ''; ownedTargets = @() }
     }
-    $ExistingTargets = @(@($CodexPluginRoot) + @($SkillTargets) | Where-Object {
+    $ExistingTargets = @(@($CodexPluginRoot) + @($SkillTargets) + @($CodexSkillTargets) | Where-Object {
         Test-Path -LiteralPath $_
     })
     if ($ExistingTargets.Count -eq 0) {
@@ -171,7 +172,7 @@ function Read-P2SManifest([string]$Path) {
             throw 'invalid schema, version, or installation ID'
         }
         $Components = $Manifest.components
-        if (-not (Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills'))) {
+        if (-not (Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills', 'codexSkills'))) {
             throw 'invalid components'
         }
         Assert-P2SManifestComponent $Components.launcher 'launcher component'
@@ -184,6 +185,13 @@ function Read-P2SManifest([string]$Path) {
         foreach ($Entry in @($Skills)) {
             Assert-P2SManifestComponent $Entry 'Claude skill component'
         }
+        $CodexSkills = $Components.codexSkills
+        if ($CodexSkills -isnot [object[]] -or $CodexSkills.Count -eq 0) {
+            throw 'codexSkills must be a nonempty array'
+        }
+        foreach ($Entry in @($CodexSkills)) {
+            Assert-P2SManifestComponent $Entry 'Codex standalone skill component'
+        }
         return $Manifest
     } catch { throw "Invalid P2S install manifest at ${Path}: $($_.Exception.Message)" }
 }
@@ -194,7 +202,8 @@ function New-P2SInstallationStage {
         [string]$SourceRoot, [string]$Transaction, [string]$RuntimeTarget,
         [string]$BinTarget, [string]$CodexPluginRoot, [string]$InstallationId,
         [string]$Python, [string]$Version, [string]$OldRuntime,
-        [string]$CurrentPath, [string]$ManifestPath, $Skills, $SkillTargets, $Operations
+        [string]$CurrentPath, [string]$ManifestPath, $Skills, $SkillTargets,
+        $CodexSkills, $CodexSkillTargets, $Operations
     )
     $StagedRuntime = Join-Path $Transaction 'runtime'
     New-Item -ItemType Directory -Path $StagedRuntime | Out-Null
@@ -425,6 +434,7 @@ if __name__ == "__main__":
         launcher = New-P2SStagedComponent $StagedBin $BinTarget $InstallationId
         codexPlugin = New-P2SStagedComponent $StagedPlugin $CodexPluginRoot $InstallationId
         claudeSkills = @()
+        codexSkills = @()
     }
     Add-P2SSwap $Operations $StagedRuntime $RuntimeTarget $OldRuntime $Transaction
     Add-P2SSwap $Operations $StagedBin $BinTarget $BinTarget $Transaction
@@ -435,6 +445,13 @@ if __name__ == "__main__":
         if (-not (Test-Path -LiteralPath (Join-Path $StagedSkill 'SKILL.md') -PathType Leaf)) { throw 'Missing staged SKILL.md' }
         $Components.claudeSkills += New-P2SStagedComponent $StagedSkill $SkillTargets[$Index] $InstallationId
         Add-P2SSwap $Operations $StagedSkill $SkillTargets[$Index] $SkillTargets[$Index] $Transaction
+    }
+    for ($Index = 0; $Index -lt $CodexSkills.Count; $Index++) {
+        $StagedSkill = Join-Path $Transaction ("codex-skill-" + $Index)
+        Copy-Item -LiteralPath $CodexSkills[$Index].FullName -Destination $StagedSkill -Recurse
+        if (-not (Test-Path -LiteralPath (Join-Path $StagedSkill 'SKILL.md') -PathType Leaf)) { throw 'Missing staged Codex SKILL.md' }
+        $Components.codexSkills += New-P2SStagedComponent $StagedSkill $CodexSkillTargets[$Index] $InstallationId
+        Add-P2SSwap $Operations $StagedSkill $CodexSkillTargets[$Index] $CodexSkillTargets[$Index] $Transaction
     }
     $StagedCurrent = Join-Path $Transaction 'current.json'
     Write-P2SJsonAtomic $StagedCurrent @{ version = $Version; runtime = $RuntimeTarget; python = $Python }

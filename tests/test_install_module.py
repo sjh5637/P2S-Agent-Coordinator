@@ -51,6 +51,7 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
             'components': {key: {'path': str(tmp_path / key), 'payloadHash': 'a' * 64}
                            for key in ('runtime', 'launcher', 'codexPlugin')}}
     data['components']['claudeSkills'] = [{'path': str(tmp_path / 'skill'), 'payloadHash': 'b' * 64}]
+    data['components']['codexSkills'] = [{'path': str(tmp_path / 'codex-skill'), 'payloadHash': 'c' * 64}]
     manifest.write_text(json.dumps(data), encoding='utf-8')
     result = module_command(f"$m = Read-P2SManifest '{manifest}'; Write-P2SJsonAtomic '{manifest}' $m; $m.packageVersion")
     assert result.returncode == 0, result.stderr
@@ -83,6 +84,7 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
         "skills-null",
         "skills-string",
         "skills-empty",
+        "codex-skills-empty",
         "skill-scalar",
         "skill-missing-field",
         "skill-extra-field",
@@ -104,6 +106,7 @@ def test_manifest_rejects_malformed_component_schema(
             "runtime": dict(entry),
             "codexPlugin": dict(entry),
             "claudeSkills": [dict(entry)],
+            "codexSkills": [dict(entry)],
         },
     }
     if malformation == "schema-float":
@@ -138,6 +141,8 @@ def test_manifest_rejects_malformed_component_schema(
         data["components"]["claudeSkills"] = "invalid"
     elif malformation == "skills-empty":
         data["components"]["claudeSkills"] = []
+    elif malformation == "codex-skills-empty":
+        data["components"]["codexSkills"] = []
     elif malformation == "skill-scalar":
         data["components"]["claudeSkills"] = [1]
     elif malformation == "skill-missing-field":

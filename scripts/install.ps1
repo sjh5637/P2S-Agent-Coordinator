@@ -7,7 +7,8 @@ param(
     [string]$PythonLauncher = 'py',
     [string]$InstallRoot = "$env:USERPROFILE\.p2s-agent-coordinator",
     [string]$ClaudeSkillsRoot = "$env:USERPROFILE\.claude\skills",
-    [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination"
+    [string]$CodexPluginRoot = "$env:USERPROFILE\.codex\plugins\p2s-agent-coordination",
+    [string]$CodexSkillsRoot = "$env:USERPROFILE\.agents\skills"
 )
 
 Set-StrictMode -Version Latest
@@ -17,7 +18,8 @@ Import-Module (Join-Path $PSScriptRoot 'P2S.Install.psm1') -Force
 $InstallRoot = Assert-P2SSafeRoot $InstallRoot 'InstallRoot'
 $ClaudeSkillsRoot = Assert-P2SSafeRoot $ClaudeSkillsRoot 'ClaudeSkillsRoot'
 $CodexPluginRoot = Assert-P2SSafeRoot $CodexPluginRoot 'CodexPluginRoot'
-$AllRoots = @($InstallRoot, $ClaudeSkillsRoot, $CodexPluginRoot)
+$CodexSkillsRoot = Assert-P2SSafeRoot $CodexSkillsRoot 'CodexSkillsRoot'
+$AllRoots = @($InstallRoot, $ClaudeSkillsRoot, $CodexPluginRoot, $CodexSkillsRoot)
 for ($I = 0; $I -lt $AllRoots.Count; $I++) {
     for ($J = 0; $J -lt $AllRoots.Count; $J++) {
         if ($I -ne $J -and ($AllRoots[$I] -eq $AllRoots[$J] -or
@@ -38,8 +40,11 @@ $BinTarget = Assert-P2SChildPath (Join-Path $InstallRoot 'bin') $InstallRoot 'la
 $Skills = @(Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'templates\claude\skills') -Directory | Sort-Object Name)
 if ($Skills.Count -ne 6) { throw 'The package must contain exactly six Claude skills' }
 $SkillTargets = @($Skills | ForEach-Object { Assert-P2SChildPath (Join-Path $ClaudeSkillsRoot $_.Name) $ClaudeSkillsRoot 'Claude skill' })
+$CodexSkills = @(Get-ChildItem -LiteralPath (Join-Path $SourceRoot 'skills') -Directory | Sort-Object Name)
+if ($CodexSkills.Count -ne 5) { throw 'The package must contain exactly five Codex standalone skills' }
+$CodexSkillTargets = @($CodexSkills | ForEach-Object { Assert-P2SChildPath (Join-Path $CodexSkillsRoot $_.Name) $CodexSkillsRoot 'Codex standalone skill' })
 $Prior = $null
-$InstallState = Get-P2SInstallationState $InstallRoot $ManifestPath $CurrentPath $CodexPluginRoot $SkillTargets
+$InstallState = Get-P2SInstallationState $InstallRoot $ManifestPath $CurrentPath $CodexPluginRoot $SkillTargets $CodexSkillTargets
 if ($InstallState.state -eq 'complete') {
     $Prior = Read-P2SManifest $ManifestPath
     if (-not $Update) { throw 'An installation already exists; use -Update' }
@@ -54,7 +59,12 @@ if ($InstallState.state -eq 'complete') {
         @(Compare-Object @($PriorSkills | ForEach-Object { $_.path } | Sort-Object) @($SkillTargets | Sort-Object)).Count) {
         throw 'Manifest Claude skill paths do not match installation roots'
     }
-    foreach ($Entry in @($Prior.components.launcher, $Prior.components.runtime, $Prior.components.codexPlugin) + $PriorSkills) {
+    $PriorCodexSkills = @($Prior.components.codexSkills)
+    if ($PriorCodexSkills.Count -ne $CodexSkillTargets.Count -or
+        @(Compare-Object @($PriorCodexSkills | ForEach-Object { $_.path } | Sort-Object) @($CodexSkillTargets | Sort-Object)).Count) {
+        throw 'Manifest Codex standalone skill paths do not match installation roots'
+    }
+    foreach ($Entry in @($Prior.components.launcher, $Prior.components.runtime, $Prior.components.codexPlugin) + $PriorSkills + $PriorCodexSkills) {
         Assert-P2SSafeRoot $Entry.path 'owned component' | Out-Null
         Assert-P2SOwnedDirectory $Entry.path $Prior.installationId $Entry.payloadHash
     }
@@ -62,7 +72,7 @@ if ($InstallState.state -eq 'complete') {
 } elseif ($InstallState.state -eq 'fresh') {
     if ($Update) { throw '-Update requires an existing installation manifest' }
     if ($Recover) { throw '-Recover requires a partial P2S installation' }
-    foreach ($Destination in @($CodexPluginRoot) + $SkillTargets) {
+    foreach ($Destination in @($CodexPluginRoot) + $SkillTargets + $CodexSkillTargets) {
         if (Test-Path -LiteralPath $Destination) { throw "Foreign component has no matching P2S owner manifest: $Destination" }
     }
 } elseif ($InstallState.state -eq 'recoverable-partial') {
@@ -85,7 +95,9 @@ try {
         Python = $Python; Version = $Version
         OldRuntime = $(if ($Prior) { $Prior.components.runtime.path } else { '' })
         CurrentPath = $CurrentPath; ManifestPath = $ManifestPath
-        Skills = $Skills; SkillTargets = $SkillTargets; Operations = $Operations
+        Skills = $Skills; SkillTargets = $SkillTargets
+        CodexSkills = $CodexSkills; CodexSkillTargets = $CodexSkillTargets
+        Operations = $Operations
     }
     New-P2SInstallationStage @StageArguments
     Write-P2SJsonAtomic (Join-Path $Transaction 'transaction.json') @{ operations = @($Operations.ToArray()); installationId = $InstallationId }

@@ -46,14 +46,19 @@ class InstallRoots:
     install: Path
     claude: Path
     codex: Path
+    codex_skills: Path
 
     def arguments(self) -> tuple[str, ...]:
         return ("-Scope", "CurrentUser", "-InstallRoot", str(self.install),
-                "-ClaudeSkillsRoot", str(self.claude), "-CodexPluginRoot", str(self.codex))
+                "-ClaudeSkillsRoot", str(self.claude), "-CodexPluginRoot", str(self.codex),
+                "-CodexSkillsRoot", str(self.codex_skills))
 
 
 def roots(tmp_path: Path) -> InstallRoots:
-    return InstallRoots(tmp_path / "p2s", tmp_path / "claude-skills", tmp_path / "codex-plugin")
+    return InstallRoots(
+        tmp_path / "p2s", tmp_path / "claude-skills", tmp_path / "codex-plugin",
+        tmp_path / "codex-standalone-skills",
+    )
 
 
 def run_install(
@@ -138,7 +143,8 @@ def add_launcher_test_commands(source: Path) -> None:
 
 def snapshot_owned_install(locations: InstallRoots) -> dict[str, bytes]:
     return {f"{name}/{file.relative_to(path).as_posix()}": file.read_bytes()
-            for name, path in (("install", locations.install), ("claude", locations.claude), ("codex", locations.codex))
+            for name, path in (("install", locations.install), ("claude", locations.claude),
+                               ("codex", locations.codex), ("codex-skills", locations.codex_skills))
             if path.exists() for file in path.rglob("*") if file.is_file()}
 
 
@@ -1277,6 +1283,22 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     assert result.returncode == 0
     assert result.stdout == "1.0.1\n"
     assert result.stderr == ""
+
+
+def test_fresh_install_writes_codex_standalone_skill_inventory(tmp_path: Path) -> None:
+    locations = roots(tmp_path)
+    run_install(locations)
+
+    manifest = json.loads((locations.install / "install-manifest.json").read_text())
+    expected_names = sorted(path.name for path in (ROOT / "skills").iterdir() if path.is_dir())
+
+    assert len(manifest["components"]["claudeSkills"]) == 6
+    assert sorted(Path(entry["path"]).name for entry in manifest["components"]["codexSkills"]) == expected_names
+    for entry in manifest["components"]["codexSkills"]:
+        target = Path(entry["path"])
+        assert target.parent == locations.codex_skills
+        assert (target / "SKILL.md").is_file()
+        assert (target / ".p2s-owner.json").is_file()
 
 
 def test_launcher_rejects_python_path_that_disagrees_with_current_json(tmp_path: Path):

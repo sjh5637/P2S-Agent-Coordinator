@@ -631,9 +631,22 @@ def test_doctor_setup_reports_installed_component_compatibility(
         path = claude / name / "SKILL.md"
         path.parent.mkdir(parents=True)
         path.write_text("---\nname: test\n---\n", encoding="utf-8")
+    codex_skills = tmp_path / "codex-standalone-skills"
+    codex_skill_names = (
+        "p2s-coordination-setup",
+        "p2s-coordination-start",
+        "p2s-coordination-docs-route",
+        "p2s-coordination-handoff",
+        "p2s-coordination-doctor",
+    )
+    for name in codex_skill_names:
+        path = codex_skills / name / "SKILL.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("---\nname: test\n---\n", encoding="utf-8")
     monkeypatch.setenv("P2S_INSTALL_ROOT", str(install))
     monkeypatch.setenv("P2S_CODEX_PLUGIN_ROOT", str(plugin))
     monkeypatch.setenv("P2S_CLAUDE_SKILLS_ROOT", str(claude))
+    monkeypatch.setenv("P2S_CODEX_SKILLS_ROOT", str(codex_skills))
 
     normal = json.loads(_cli(git_repo, "doctor", "--json").stdout)
     setup = _cli(git_repo, "doctor", "--setup", "--json")
@@ -657,6 +670,7 @@ def test_doctor_setup_reports_installed_component_compatibility(
     }
     assert payload["claudeSkills"]["compatible"] is True
     assert payload["claudeSkills"]["missing"] == []
+    assert payload["codexSkills"] == {"compatible": True, "missing": []}
     assert payload["issues"] == []
     assert payload["warnings"] == [{
         "code": "CONFIG_BASELINE",
@@ -667,6 +681,16 @@ def test_doctor_setup_reports_installed_component_compatibility(
     incompatible = _cli(git_repo, "doctor", "--setup", "--json")
     assert incompatible.returncode == 2
     assert json.loads(incompatible.stdout)["codexPlugin"]["present"] is False
+
+    (codex_skills / codex_skill_names[0] / "SKILL.md").unlink()
+    missing_codex_skills = _cli(git_repo, "doctor", "--setup", "--json")
+    missing_payload = json.loads(missing_codex_skills.stdout)
+    assert missing_codex_skills.returncode == 2
+    assert missing_payload["codexSkills"] == {
+        "compatible": False,
+        "missing": [codex_skill_names[0]],
+    }
+    assert any(issue["code"] == "CODEX_SKILLS_MISSING" for issue in missing_payload["issues"])
 
     (plugin / ".codex-plugin/plugin.json").write_text(
         json.dumps({"name": "p2s-agent-coordination", "version": "1.0.1"}),

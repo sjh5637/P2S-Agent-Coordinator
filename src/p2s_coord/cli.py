@@ -320,6 +320,7 @@ def handle_doctor(args: argparse.Namespace) -> int:
                         f"config: {payload['config']['coordinationVersion'] or 'missing'}",
                         f"readiness: {payload['config']['readiness'] or 'missing'}",
                         f"codex plugin: {'ok' if payload['codexPlugin']['compatible'] else 'incompatible'}",
+                        f"codex standalone skills: {'ok' if payload['codexSkills']['compatible'] else 'missing'}",
                         f"claude skills: {'ok' if payload['claudeSkills']['compatible'] else 'missing'}",
                     ]
                 )

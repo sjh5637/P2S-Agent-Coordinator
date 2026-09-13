@@ -40,6 +40,7 @@ _SETUP_CODES.update({
     "INSTALL_RUNTIME_MISMATCH",
     "CODEX_PLUGIN_MISSING",
     "CODEX_PLUGIN_MISMATCH",
+    "CODEX_SKILLS_MISSING",
     "CLAUDE_SKILLS_MISSING",
 })
 _READ_ERRORS = (ConfigError, ConflictError, GitError, OSError, ValueError,
@@ -52,6 +53,13 @@ _CLAUDE_SKILLS = (
     "p2s-coordination-docs-route",
     "p2s-coordination-handoff",
     "p2s-coordination-consume",
+    "p2s-coordination-doctor",
+)
+_CODEX_SKILLS = (
+    "p2s-coordination-setup",
+    "p2s-coordination-start",
+    "p2s-coordination-docs-route",
+    "p2s-coordination-handoff",
     "p2s-coordination-doctor",
 )
 
@@ -222,6 +230,18 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
     if missing_skills:
         issues.append(Issue("CLAUDE_SKILLS_MISSING", "One or more Claude role skills are missing."))
 
+    codex_skills_root = _setup_root("P2S_CODEX_SKILLS_ROOT", ".agents", "skills")
+    missing_codex_skills = []
+    for skill in _CODEX_SKILLS:
+        path = codex_skills_root / skill / "SKILL.md"
+        try:
+            _read(path)
+        except _READ_ERRORS:
+            missing_codex_skills.append(skill)
+    codex_skills_compatible = not missing_codex_skills
+    if missing_codex_skills:
+        issues.append(Issue("CODEX_SKILLS_MISSING", "One or more Codex standalone skills are missing."))
+
     result = DoctorResult(tuple(issues))
     return {
         "mode": "setup",
@@ -244,6 +264,10 @@ def setup_diagnostics(repo: Path) -> dict[str, object]:
         "claudeSkills": {
             "missing": missing_skills,
             "compatible": skills_compatible,
+        },
+        "codexSkills": {
+            "missing": missing_codex_skills,
+            "compatible": codex_skills_compatible,
         },
         "issues": [asdict(issue) for issue in result.issues],
         "warnings": warnings,

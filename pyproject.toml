@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "p2s-agent-coordinator"
-version = "1.0.1"
+version = "1.0.2"
 description = "Local-first Codex and Claude Code coordination"
 requires-python = ">=3.11"
 dependencies = []

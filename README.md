@@ -4,7 +4,7 @@
 
 ## Overview
 
-P2S provides local coordination for Codex and Claude Code: an installed `p2s-coord` launcher, a Codex plugin, and six Claude skills. Codex implements and hands off itemized evidence; Claude independently verifies, decides whether durable memory needs updating, and finalizes. These roles are a workflow contract, not an identity check enforced by the CLI.
+P2S provides local coordination for Codex and Claude Code: an installed `p2s-coord` launcher, a Codex plugin, five JetBrains-compatible Codex standalone skills, and six Claude skills. Codex implements and hands off itemized evidence; Claude independently verifies, decides whether durable memory needs updating, and finalizes. These roles are a workflow contract, not an identity check enforced by the CLI.
 
 Project instructions remain project-owned. Under the target's `.agent-coordination/`, `config.json` holds policy and routing, `runtime/` holds local claims and the active index, `handoffs/` holds pending details, and `archive/` plus `ledger.md` preserve finalized history. Runtime is Git-ignored; durable records can be reviewed in Git.
 
@@ -42,12 +42,13 @@ $ProjectRoot = 'C:\Dev\MyProject'
 $InstallRoot = Join-Path $env:USERPROFILE '.p2s-agent-coordinator'
 $ClaudeSkillsRoot = Join-Path $env:USERPROFILE '.claude\skills'
 $CodexPluginRoot = Join-Path $env:USERPROFILE '.codex\plugins\p2s-agent-coordination'
+$CodexSkillsRoot = Join-Path $env:USERPROFILE '.agents\skills'
 $P2S = Join-Path $InstallRoot 'bin\p2s-coord.cmd'
 Set-Location -LiteralPath $CoordinatorRoot
-& .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
+& .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot -CodexSkillsRoot $CodexSkillsRoot
 ```
 
-The runtime goes under `versions/<version>` with a launcher in `bin`; installation metadata lives in `$InstallRoot`. Six `p2s-*` skills go into `$ClaudeSkillsRoot`, and the plugin into `$CodexPluginRoot`. The installer **does not change PATH**. Installed CLI examples use the in-memory `$P2S` path and PowerShell's call operator `&`.
+The runtime goes under `versions/<version>` with a launcher in `bin`; installation metadata lives in `$InstallRoot`. Six `p2s-*` skills go into `$ClaudeSkillsRoot`, the plugin into `$CodexPluginRoot`, and the five Codex skills into `$CodexSkillsRoot`. JetBrains Codex IDE reads the standalone skills, not plugin-contained skills; restart the IDE after installation and use `$p2s-coordination-start` or `/skills` to confirm discovery. The installer **does not change PATH**. Installed CLI examples use the in-memory `$P2S` path and PowerShell's call operator `&`.
 
 For the default location, the canonical installed launcher expression is:
 
@@ -55,7 +56,7 @@ For the default location, the canonical installed launcher expression is:
 $P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
 ```
 
-Public install parameters are `-Scope CurrentUser`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, and `-CodexPluginRoot`. `-PythonLauncher` names a launcher accepting `-3 -c`, not an arbitrary Python executable. Custom roots must be distinct and nonoverlapping; reuse the exact roots for update and uninstall.
+Public install parameters are `-Scope CurrentUser`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`, and `-CodexSkillsRoot`. `-PythonLauncher` names a launcher accepting `-3 -c`, not an arbitrary Python executable. Custom roots must be distinct and nonoverlapping; reuse the exact roots for update and uninstall.
 
 | Installation state | Safe action |
 | --- | --- |
@@ -75,7 +76,7 @@ Public install parameters are `-Scope CurrentUser`, `-Update`, `-Recover`, `-Pyt
 & $P2S --repo $ProjectRoot doctor --setup --json
 ```
 
-At this HEAD, `version` prints `1.0.1`. Setup diagnostics report runtime, project configuration, Codex plugin, and Claude skills compatibility. A project not yet set up can report missing configuration; repeat after applying setup. `doctor --setup` discovers default installation locations, so custom-root diagnostics can report missing components even when your custom `$P2S` runs. Inspect the configured locations rather than interpreting this as a full custom-install ownership audit.
+At this HEAD, `version` prints `1.0.2`. Setup diagnostics report runtime, project configuration, Codex plugin, Codex standalone skills, and Claude skills compatibility. A project not yet set up can report missing configuration; repeat after applying setup. `doctor --setup` discovers default installation locations, so custom-root diagnostics can report missing components even when your custom `$P2S` runs. Inspect the configured locations rather than interpreting this as a full custom-install ownership audit.
 
 ## Quick start: new project
 

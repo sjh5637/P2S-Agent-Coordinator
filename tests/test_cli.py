@@ -276,7 +276,7 @@ def test_output_contract_separates_human_and_machine_commands(git_repo: Path) ->
 
     version = _cli(git_repo, "version")
     assert version.returncode == 0, version.stderr
-    assert version.stdout == "1.0.1\n"
+    assert version.stdout == "1.0.2\n"
 
 
 def test_wrong_owner_token_is_not_echoed_and_returns_conflict(git_repo: Path) -> None:
@@ -593,7 +593,7 @@ def test_finalize_then_reopen_commands_complete_a_generation(git_repo: Path) -> 
 def test_doctor_json_and_version_have_stable_machine_output(git_repo: Path) -> None:
     version = _cli(git_repo, "version")
     assert version.returncode == 0
-    assert version.stdout == "1.0.1\n"
+    assert version.stdout == "1.0.2\n"
 
     doctor = _cli(git_repo, "doctor", "--json")
     assert doctor.returncode == 2
@@ -606,16 +606,16 @@ def test_doctor_setup_reports_installed_component_compatibility(
 ) -> None:
     _setup(git_repo)
     install = tmp_path / "install"
-    runtime = install / "versions/1.0.1"
+    runtime = install / "versions/1.0.2"
     runtime.mkdir(parents=True)
     (install / "current.json").write_text(
-        json.dumps({"version": "1.0.1", "runtime": str(runtime)}),
+        json.dumps({"version": "1.0.2", "runtime": str(runtime)}),
         encoding="utf-8",
     )
     plugin = tmp_path / "codex-plugin"
     (plugin / ".codex-plugin").mkdir(parents=True)
     (plugin / ".codex-plugin/plugin.json").write_text(
-        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.1"}),
+        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.2"}),
         encoding="utf-8",
     )
     claude = tmp_path / "claude-skills"
@@ -655,8 +655,8 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert setup.returncode == 0, setup.stderr
     assert set(normal) == {"issues"}
     assert payload["mode"] == "setup"
-    assert payload["runtime"]["packageVersion"] == "1.0.1"
-    assert payload["runtime"]["installedVersion"] == "1.0.1"
+    assert payload["runtime"]["packageVersion"] == "1.0.2"
+    assert payload["runtime"]["installedVersion"] == "1.0.2"
     assert payload["config"] == {
         "compatible": True,
         "coordinationVersion": "1.0.0",
@@ -666,7 +666,7 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert payload["codexPlugin"] == {
         "compatible": True,
         "present": True,
-        "version": "1.0.1",
+        "version": "1.0.2",
     }
     assert payload["claudeSkills"]["compatible"] is True
     assert payload["claudeSkills"]["missing"] == []
@@ -693,11 +693,11 @@ def test_doctor_setup_reports_installed_component_compatibility(
     assert any(issue["code"] == "CODEX_SKILLS_MISSING" for issue in missing_payload["issues"])
 
     (plugin / ".codex-plugin/plugin.json").write_text(
-        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.1"}),
+        json.dumps({"name": "p2s-agent-coordination", "version": "1.0.2"}),
         encoding="utf-8",
     )
     (install / "current.json").write_text(
-        json.dumps({"version": "1.0.1", "runtime": str(tmp_path)}),
+        json.dumps({"version": "1.0.2", "runtime": str(tmp_path)}),
         encoding="utf-8",
     )
     invalid_runtime = _cli(git_repo, "doctor", "--setup", "--json")

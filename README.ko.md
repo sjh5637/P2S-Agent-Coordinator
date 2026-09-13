@@ -40,9 +40,10 @@ $ProjectRoot = 'C:\Dev\MyProject'
 $InstallRoot = Join-Path $env:USERPROFILE '.p2s-agent-coordinator'
 $ClaudeSkillsRoot = Join-Path $env:USERPROFILE '.claude\skills'
 $CodexPluginRoot = Join-Path $env:USERPROFILE '.codex\plugins\p2s-agent-coordination'
+$CodexSkillsRoot = Join-Path $env:USERPROFILE '.agents\skills'
 $P2S = Join-Path $InstallRoot 'bin\p2s-coord.cmd'
 Set-Location -LiteralPath $CoordinatorRoot
-& .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot
+& .\scripts\install.ps1 -Scope CurrentUser -PythonLauncher 'py' -InstallRoot $InstallRoot -ClaudeSkillsRoot $ClaudeSkillsRoot -CodexPluginRoot $CodexPluginRoot -CodexSkillsRoot $CodexSkillsRoot
 ```
 
 installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합니다. 기본 경로의 표준 launcher 표현은 아래와 같습니다.
@@ -51,7 +52,7 @@ installer는 PATH를 바꾸지 않습니다. 이후에는 `& $P2S`로 실행합�
 $P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
 ```
 
-공개 install 옵션은 `-Scope`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
+공개 install 옵션은 `-Scope`, `-Update`, `-Recover`, `-PythonLauncher`, `-InstallRoot`, `-ClaudeSkillsRoot`, `-CodexPluginRoot`, `-CodexSkillsRoot`입니다. custom root는 겹치면 안 되며 update/uninstall 때도 동일한 root를 전달해야 합니다.
 
 | 설치 상태 | 안전한 다음 단계 |
 | --- | --- |
@@ -69,7 +70,8 @@ $P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
 | 구성요소 | 설치 위치 | 범위 |
 | --- | --- | --- |
 | P2S runtime·`p2s-coord.cmd` | `$InstallRoot` | 내 계정의 모든 프로젝트에서 사용 가능 |
-| Codex plugin·skills | `$CodexPluginRoot` 및 Codex user skill 위치 | Codex가 어느 프로젝트에서든 사용할 수 있음 |
+| Codex plugin | `$CodexPluginRoot` | Codex desktop/CLI에서 사용할 수 있음 |
+| Codex 독립 skills 5개 | `$CodexSkillsRoot` (`%USERPROFILE%\.agents\skills`) | JetBrains Codex IDE가 읽는 사용자 전체 skills |
 | Claude Code skills | `$ClaudeSkillsRoot` | Claude Code가 어느 프로젝트에서든 사용할 수 있음 |
 | 협업 config·runtime·archive·ledger | `<프로젝트>\.agent-coordination` | 해당 프로젝트에만 적용 |
 | managed `AGENTS.md`/`CLAUDE.md` block | `<프로젝트>` 루트 | 해당 프로젝트에만 적용 |
@@ -80,7 +82,7 @@ JetBrains IDE의 Claude Code/Codex에 붙여넣어 사용할 수 있는 설치·
 
 설치가 끝난 뒤 프로젝트를 연결하고 일상 작업을 시작하는 순서는 [P2S 설치 직후 첫 사용 가이드](docs/guides/first-use-after-install.ko.md)를 참고하십시오.
 
-제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
+JetBrains Codex IDE는 plugin 내부 skills를 표시하지 않습니다. 설치 뒤 IDE를 완전히 재시작하고 `$p2s-coordination-start` 또는 `/skills`에서 독립 skill을 확인하십시오. 제거도 분리됩니다. `uninstall.ps1`은 사용자 계정의 P2S runtime·Codex plugin·Codex 독립 skills·Claude Code skills만 제거합니다. `detach`는 특정 프로젝트의 managed instruction block만 제거하며 `.agent-coordination` 기록은 자동 삭제하지 않습니다.
 
 ## Verify installation
 
@@ -91,7 +93,7 @@ JetBrains IDE의 Claude Code/Codex에 붙여넣어 사용할 수 있는 설치·
 & $P2S --repo $ProjectRoot doctor --setup --json
 ```
 
-`version`은 package version만 출력합니다. `doctor --setup`은 runtime, project config, Codex plugin, Claude skills의 호환성을 보고합니다.
+`version`은 package version만 출력합니다. `doctor --setup`은 runtime, project config, Codex plugin, Codex 독립 skills, Claude skills의 호환성을 보고합니다.
 
 custom root 설치에서 `doctor --setup`은 기본 설치 위치를 진단해 component missing을 보일 수 있습니다. 이를 custom-install ownership audit으로 해석하지 말고 실행한 `$P2S`와 configured root를 확인하십시오. `-PythonLauncher`는 임의 interpreter path가 아니라 `-3 -c`를 받는 launcher 이름입니다.
 

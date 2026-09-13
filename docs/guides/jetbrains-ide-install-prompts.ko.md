@@ -13,7 +13,7 @@ C:\work\P2S-Agent-Coordinator 배포 저장소가 없으면 https://github.com/s
 
 PowerShell 7, Git, `py -3`이 Python 3.11 이상을 선택하는지 읽기 전용으로 확인해. npm 전역 설치와 PATH 수정은 하지 마.
 
-InstallRoot=$env:USERPROFILE\.p2s-agent-coordinator, ClaudeSkillsRoot=$env:USERPROFILE\.claude\skills, CodexPluginRoot=$env:USERPROFILE\.codex\plugins\p2s-agent-coordination 를 사용해 scripts/install.ps1 -Scope CurrentUser를 실행해.
+InstallRoot=$env:USERPROFILE\.p2s-agent-coordinator, ClaudeSkillsRoot=$env:USERPROFILE\.claude\skills, CodexPluginRoot=$env:USERPROFILE\.codex\plugins\p2s-agent-coordination, CodexSkillsRoot=$env:USERPROFILE\.agents\skills 를 사용해 scripts/install.ps1 -Scope CurrentUser를 실행해. CodexSkillsRoot 전체가 아니라 P2S 이름의 다섯 하위 skill만 P2S가 관리한다.
 
 설치 상태를 분류해:
 - fresh면 일반 설치한다.
@@ -23,7 +23,7 @@ InstallRoot=$env:USERPROFILE\.p2s-agent-coordinator, ClaudeSkillsRoot=$env:USERP
 
 설치가 끝난 경우에만 다음을 실행해: `$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'`; `& $P2S version`; `& $P2S --help`.
 
-launcher 절대 경로, version/help exit code, Codex plugin, Claude skills 여섯 개 존재 여부만 한국어로 보고하고 멈춰. owner token, credential, 전체 대화는 Git이나 report에 쓰지 마.
+launcher 절대 경로, version/help exit code, Codex plugin, Codex 독립 skills 다섯 개, Claude skills 여섯 개 존재 여부만 한국어로 보고하고 멈춰. owner token, credential, 전체 대화는 Git이나 report에 쓰지 마.
 ```
 
 부분 삭제 복구가 필요하다고 보고됐고 사용자가 검토·승인한 경우에만 다음을 보낸다.
@@ -39,7 +39,7 @@ IDE를 재시작한 뒤 Codex에 붙여 넣는다.
 ```text
 현재 Windows 사용자 계정의 P2S 설치를 읽기 전용으로 확인해줘. 먼저 `$P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'`를 계산해. launcher가 없으면 설치하거나 PATH를 수정하지 말고 Claude Code 설치 프롬프트가 필요하다고 알려줘.
 
-launcher가 있으면 `& $P2S version`, `& $P2S --help`, `& $P2S --repo <현재 Git root> doctor --setup`을 실행해. launcher 경로, 각 exit code, runtime/plugin/Claude skills 상태, 현재 프로젝트 config 유무만 한국어로 요약해. setup/apply/claim/handoff/configure는 실행하지 마.
+launcher가 있으면 `& $P2S version`, `& $P2S --help`, `& $P2S --repo <현재 Git root> doctor --setup`을 실행해. launcher 경로, 각 exit code, runtime/plugin/Codex 독립 skills/Claude skills 상태, 현재 프로젝트 config 유무만 한국어로 요약해. setup/apply/claim/handoff/configure는 실행하지 마. JetBrains Codex IDE는 plugin 내부 skill을 표시하지 않으므로, 1.0.2 이상 설치 뒤 IDE를 완전히 재시작하고 `$p2s-coordination-start` 또는 `/skills`로 `%USERPROFILE%\.agents\skills`의 P2S skill을 확인하라고 안내해.
 ```
 
 ## 3. 프로젝트 plan만 생성

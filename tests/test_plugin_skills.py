@@ -25,7 +25,7 @@ def test_codex_plugin_manifest_has_required_current_schema_metadata() -> None:
         (ROOT / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8")
     )
     assert manifest["name"] == "p2s-agent-coordination"
-    assert manifest["version"] == "1.0.1"
+    assert manifest["version"] == "1.0.2"
     assert manifest["description"] == "Local-first coordination for Codex and Claude Code"
     assert manifest["author"] == {"name": "P2S"}
     assert manifest["skills"] == "./skills/"

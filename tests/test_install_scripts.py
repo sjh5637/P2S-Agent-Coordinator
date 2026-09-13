@@ -329,11 +329,11 @@ def test_install_update_launcher_and_uninstall_are_scoped(tmp_path: Path) -> Non
     locations = roots(tmp_path)
     run_install(locations)
     current = json.loads((locations.install / "current.json").read_text(encoding="utf-8"))
-    assert current["version"] == "1.0.1"
+    assert current["version"] == "1.0.2"
     assert Path(current["runtime"]).is_relative_to(locations.install / "versions")
     assert (locations.claude / "p2s-coordination-consume" / "SKILL.md").exists()
     assert (locations.codex / ".codex-plugin" / "plugin.json").exists()
-    assert "1.0.1" in launcher_version(locations)
+    assert "1.0.2" in launcher_version(locations)
     sentinel = tmp_path / "project-records.txt"
     sentinel.write_text("preserve", encoding="utf-8")
     run_uninstall(locations)
@@ -360,7 +360,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
     assert installed.returncode == 0, installed.stdout + installed.stderr
     version = run_launcher(locations, "version", cwd=repo, env=launcher_env)
     assert version.returncode == 0
-    assert version.stdout == "1.0.1\n"
+    assert version.stdout == "1.0.2\n"
     assert version.stderr == ""
 
     planned = run_launcher(
@@ -534,6 +534,7 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
         P2S_INSTALL_ROOT=str(locations.install),
         P2S_CODEX_PLUGIN_ROOT=str(locations.codex),
         P2S_CLAUDE_SKILLS_ROOT=str(locations.claude),
+        P2S_CODEX_SKILLS_ROOT=str(locations.codex_skills),
     )
     diagnosed = run_launcher(
         locations,
@@ -563,14 +564,14 @@ def test_real_installed_launcher_runs_full_adopt_lifecycle_and_preserves_user_st
     unrelated_plugin.parent.mkdir()
     unrelated_plugin.write_text("preserve plugin", encoding="utf-8")
 
-    update_source = copy_source_with_version(tmp_path, "1.0.2")
+    update_source = copy_source_with_version(tmp_path, "1.0.3")
     updated = run_install(locations, "-Update", source=update_source, check=False)
     assert updated.returncode == 0, updated.stdout + updated.stderr
     updated_version = run_launcher(
         locations, "version", cwd=repo, env=launcher_env
     )
     assert updated_version.returncode == 0
-    assert updated_version.stdout == "1.0.2\n"
+    assert updated_version.stdout == "1.0.3\n"
     assert updated_version.stdout != version.stdout
 
     updated_manifest_path = locations.install / "install-manifest.json"
@@ -615,7 +616,7 @@ def test_uninstall_refuses_modified_skill_before_deleting_anything(tmp_path: Pat
     assert snapshot_owned_install(locations) == before
     assert skill.exists()
     assert locations.codex.exists()
-    assert (locations.install / "versions" / "1.0.1").exists()
+    assert (locations.install / "versions" / "1.0.2").exists()
     assert (locations.install / "bin").exists()
     assert (locations.install / "current.json").exists()
     assert (locations.install / "install-manifest.json").exists()
@@ -1149,7 +1150,7 @@ def test_uninstall_reports_mid_delete_failure_without_claiming_success(tmp_path:
     assert "injected filesystem failure" in result.stderr
     assert "Uninstalled P2S Agent Coordinator" not in result.stdout
     assert not (locations.install / "bin").exists()
-    assert not (locations.install / "versions" / "1.0.1").exists()
+    assert not (locations.install / "versions" / "1.0.2").exists()
     assert locations.codex.exists()
     assert (locations.claude / "p2s-coordination-consume").exists()
     assert (locations.install / "current.json").exists()
@@ -1268,7 +1269,7 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     run_install(locations)
     manifest = json.loads((locations.install / "install-manifest.json").read_text())
     assert manifest["schemaVersion"] == 1
-    assert manifest["packageVersion"] == "1.0.1"
+    assert manifest["packageVersion"] == "1.0.2"
     assert manifest["installationId"]
     assert set(manifest["components"]) == {"launcher", "runtime", "codexPlugin", "claudeSkills"}
     assert len(manifest["components"]["claudeSkills"]) == 6
@@ -1283,7 +1284,7 @@ def test_install_manifest_and_launcher_use_exact_python(tmp_path: Path):
     result = run_launcher(locations, "version")
 
     assert result.returncode == 0
-    assert result.stdout == "1.0.1\n"
+    assert result.stdout == "1.0.2\n"
     assert result.stderr == ""
 
 
@@ -1385,7 +1386,7 @@ def test_launcher_rejects_python_path_that_disagrees_with_current_json(tmp_path:
 def test_installed_launcher_preserves_exact_argv(tmp_path: Path, arguments: tuple[str, ...]):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     add_argv_capture_command(source)
     run_install(locations, "-Update", source=source)
 
@@ -1403,7 +1404,7 @@ def test_installed_launcher_preserves_bangs_with_delayed_expansion(
 ):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     add_argv_capture_command(source)
     run_install(locations, "-Update", source=source)
 
@@ -1446,7 +1447,7 @@ def test_launcher_supports_unicode_python_path_under_cp949(tmp_path: Path):
     result = run_launcher_cmd(locations, "version", code_page=949)
 
     assert result.returncode == 0
-    assert result.stdout == "1.0.1\n"
+    assert result.stdout == "1.0.2\n"
     assert result.stderr == ""
 
 
@@ -1629,7 +1630,7 @@ def test_launcher_cleans_alias_after_child_exit_with_unicode_temp(
     assert result.returncode == expected_code
     assert list(temp.glob("p2s-python-*")) == []
     if expected_code == 0:
-        assert result.stdout == "1.0.1\n"
+        assert result.stdout == "1.0.2\n"
         assert result.stderr == ""
     else:
         assert result.stdout == ""
@@ -1639,7 +1640,7 @@ def test_launcher_cleans_alias_after_child_exit_with_unicode_temp(
 def test_launcher_propagates_child_error_after_successful_cleanup(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     add_launcher_test_commands(source)
     run_install(locations, "-Update", source=source)
     temp = tmp_path / "child-error-temp"
@@ -1658,7 +1659,7 @@ def test_launcher_propagates_child_error_after_successful_cleanup(tmp_path: Path
 def test_launcher_cleanup_failure_cannot_report_child_success(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     add_launcher_test_commands(source)
     run_install(locations, "-Update", source=source)
     temp = tmp_path / "cleanup-failure-temp"
@@ -1681,7 +1682,7 @@ def test_update_rejects_invalid_staged_runtime_despite_cwd_shadow(tmp_path: Path
     locations = roots(tmp_path)
     run_install(locations)
     before = snapshot_owned_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     (source / "src" / "p2s_coord" / "__main__.py").write_text(
         "raise RuntimeError('broken staged runtime')\n",
         encoding="utf-8",
@@ -1690,20 +1691,20 @@ def test_update_rejects_invalid_staged_runtime_despite_cwd_shadow(tmp_path: Path
     shadow_package = shadow_root / "p2s_coord"
     shadow_package.mkdir(parents=True)
     (shadow_package / "__init__.py").write_text("", encoding="utf-8")
-    (shadow_package / "__main__.py").write_text("print('1.0.1')\n", encoding="utf-8")
+    (shadow_package / "__main__.py").write_text("print('1.0.2')\n", encoding="utf-8")
 
     result = run_install(locations, "-Update", source=source, check=False, cwd=shadow_root)
 
     assert result.returncode != 0
     assert snapshot_owned_install(locations) == before
-    assert launcher_version(locations) == "1.0.1\n"
+    assert launcher_version(locations) == "1.0.2\n"
 
 
 def test_launcher_update_handles_special_characters_in_install_root(tmp_path: Path):
     locations = roots(tmp_path)
     locations.install = tmp_path / "owner's 설치 & tools"
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     run_install(locations, "-Update", source=source)
 
     result = run_launcher(locations, "version")
@@ -1717,7 +1718,7 @@ def test_launcher_update_handles_special_characters_in_install_root(tmp_path: Pa
 def test_launcher_rejects_existing_invalid_runtime_without_global_fallback(tmp_path: Path, layout: str):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     run_install(locations, "-Update", source=source)
     invalid_runtime = tmp_path / f"existing-{layout}-runtime"
     invalid_runtime.mkdir()
@@ -1737,7 +1738,7 @@ def test_launcher_rejects_existing_invalid_runtime_without_global_fallback(tmp_p
 def test_launcher_rejects_current_version_that_disagrees_with_runtime(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     run_install(locations, "-Update", source=source)
     current_path = locations.install / "current.json"
     current = json.loads(current_path.read_text(encoding="utf-8"))
@@ -1754,7 +1755,7 @@ def test_launcher_rejects_current_version_that_disagrees_with_runtime(tmp_path: 
 def test_launcher_runtime_precedes_a_cwd_p2s_coord_package(tmp_path: Path):
     locations = roots(tmp_path)
     run_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     run_install(locations, "-Update", source=source)
     shadow_package = tmp_path / "p2s_coord"
     shadow_package.mkdir()
@@ -1819,7 +1820,7 @@ def test_invalid_updates_leave_install_unchanged(tmp_path: Path, mode: str):
     elif mode == "lower":
         source = copy_source_with_version(tmp_path, "0.9.0")
     elif mode == "modified":
-        source = copy_source_with_version(tmp_path, "1.0.2")
+        source = copy_source_with_version(tmp_path, "1.0.3")
         (locations.codex / "skills" / "p2s-coordination-start" / "SKILL.md").write_text("modified")
     before = snapshot_owned_install(locations)
     result = run_install(locations, *args, source=source, check=False)
@@ -1833,7 +1834,7 @@ def test_real_version_update_is_transactional(tmp_path: Path, failure: str | Non
     run_install(locations)
     old_manifest = json.loads((locations.install / "install-manifest.json").read_text())
     before = snapshot_owned_install(locations)
-    source = copy_source_with_version(tmp_path, "1.0.2")
+    source = copy_source_with_version(tmp_path, "1.0.3")
     # Content changes in both external component types make partial updates observable.
     for path in (source / "skills").glob("*/SKILL.md"):
         path.write_text(path.read_text(encoding="utf-8") + "\nNew version plugin\n", encoding="utf-8")
@@ -1845,7 +1846,7 @@ def test_real_version_update_is_transactional(tmp_path: Path, failure: str | Non
         assert result.returncode != 0
         assert "injected" in result.stderr.lower()
         assert snapshot_owned_install(locations) == before
-        assert "1.0.1" in launcher_version(locations)
+        assert "1.0.2" in launcher_version(locations)
     else:
         assert result.returncode == 0, result.stderr
         current = json.loads((locations.install / "current.json").read_text())

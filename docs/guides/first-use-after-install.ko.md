@@ -2,7 +2,7 @@
 
 ## 먼저 알아둘 점
 
-`install.ps1 -Scope CurrentUser`는 현재 Windows 사용자 계정에 runtime, Codex plugin, Claude Code skill 여섯 개를 설치할 뿐이다. 어떤 프로젝트의 코드·`CLAUDE.md`·`AGENTS.md`·`.agent-coordination`도 자동으로 바꾸지 않는다. installer는 PATH도 수정하지 않는다.
+`install.ps1 -Scope CurrentUser`는 현재 Windows 사용자 계정에 runtime, Codex plugin, JetBrains용 Codex 독립 skill 다섯 개, Claude Code skill 여섯 개를 설치할 뿐이다. 어떤 프로젝트의 코드·`CLAUDE.md`·`AGENTS.md`·`.agent-coordination`도 자동으로 바꾸지 않는다. installer는 PATH도 수정하지 않는다.
 
 따라서 IDE를 재시작한 뒤, 모든 명령은 아래 절대 launcher를 사용한다. `p2s-coord`만 입력해 command-not-found가 난다면 설치 실패로 단정하지 말고 이 변수를 먼저 확인한다.
 
@@ -13,6 +13,8 @@ $P2S = Join-Path $env:USERPROFILE '.p2s-agent-coordinator\bin\p2s-coord.cmd'
 ```
 
 launcher가 없으면 설치·PATH 수정·프로젝트 setup을 섞지 않는다. [JetBrains IDE 설치 프롬프트](jetbrains-ide-install-prompts.ko.md)의 Claude Code 설치 전용 단계부터 다시 수행한다. 설치가 부분 삭제되어 P2S owner marker만 남은 `recoverable-partial` 상태는 사용자가 검토·승인한 경우에만 `-Recover`로 복구한다. foreign 파일·marker 불일치·unsafe 상태는 P2S가 삭제하거나 덮어쓰지 않는다.
+
+JetBrains Codex IDE는 Codex plugin 안의 skills를 읽지 않고 `%USERPROFILE%\.agents\skills`의 독립 skills를 읽는다. P2S 1.0.2 이상 설치 후 IDE를 완전히 재시작한 뒤 `$p2s-coordination-start` 또는 `/skills`로 다섯 P2S skill이 보이는지 확인한다.
 
 ## 첫 프로젝트 연결 순서
 

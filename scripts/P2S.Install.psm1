@@ -172,7 +172,9 @@ function Read-P2SManifest([string]$Path) {
             throw 'invalid schema, version, or installation ID'
         }
         $Components = $Manifest.components
-        if (-not (Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills', 'codexSkills'))) {
+        $HasCodexSkills = Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills', 'codexSkills')
+        $IsLegacyInventory = Test-P2SExactObjectKeys $Components @('launcher', 'runtime', 'codexPlugin', 'claudeSkills')
+        if (-not $HasCodexSkills -and -not $IsLegacyInventory) {
             throw 'invalid components'
         }
         Assert-P2SManifestComponent $Components.launcher 'launcher component'
@@ -185,12 +187,16 @@ function Read-P2SManifest([string]$Path) {
         foreach ($Entry in @($Skills)) {
             Assert-P2SManifestComponent $Entry 'Claude skill component'
         }
-        $CodexSkills = $Components.codexSkills
-        if ($CodexSkills -isnot [object[]] -or $CodexSkills.Count -eq 0) {
-            throw 'codexSkills must be a nonempty array'
-        }
-        foreach ($Entry in @($CodexSkills)) {
-            Assert-P2SManifestComponent $Entry 'Codex standalone skill component'
+        if ($HasCodexSkills) {
+            $CodexSkills = $Components.codexSkills
+            if ($CodexSkills -isnot [object[]] -or $CodexSkills.Count -eq 0) {
+                throw 'codexSkills must be a nonempty array'
+            }
+            foreach ($Entry in @($CodexSkills)) {
+                Assert-P2SManifestComponent $Entry 'Codex standalone skill component'
+            }
+        } else {
+            $Components.codexSkills = @()
         }
         return $Manifest
     } catch { throw "Invalid P2S install manifest at ${Path}: $($_.Exception.Message)" }

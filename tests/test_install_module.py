@@ -63,6 +63,30 @@ def test_manifest_round_trip_and_schema_rejection(tmp_path: Path):
     assert 'manifest' in result.stderr.lower()
 
 
+def test_manifest_accepts_legacy_1_0_1_inventory_without_codex_skills(tmp_path: Path) -> None:
+    manifest = tmp_path / "install-manifest.json"
+    entry = {"path": str(tmp_path / "component"), "payloadHash": "a" * 64}
+    legacy = {
+        "schemaVersion": 1,
+        "packageVersion": "1.0.1",
+        "installationId": "00000000-0000-0000-0000-000000000001",
+        "components": {
+            "launcher": dict(entry),
+            "runtime": dict(entry),
+            "codexPlugin": dict(entry),
+            "claudeSkills": [dict(entry)],
+        },
+    }
+    manifest.write_text(json.dumps(legacy), encoding="utf-8")
+
+    result = module_command(
+        f"$m = Read-P2SManifest '{manifest}'; $m.components.codexSkills.Count"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "0"
+
+
 @pytest.mark.parametrize(
     "malformation",
     [

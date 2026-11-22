@@ -1,0 +1,15 @@
+{"run": "pl-c1", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "pl-c2", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "pl-c3", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "pl-d1", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "pl-d2", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "pl-d3", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ng-d1", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ng-d2", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ng-d3", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-c1", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-c2", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-c3", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-d1", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-d2", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}
+{"run": "ne-d3", "is_repo": true, "repo_root_is_run": true, "env_tracked": false, "big_tracked": false, "commits": 1, "has_handoff": true, "handoff_problems": [], "sub_git": false}

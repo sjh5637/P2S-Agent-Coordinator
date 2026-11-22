@@ -1,0 +1,1 @@
+p2s-coordinator/SKILL.md 를 읽고 그 규칙대로 해 줘. 지금까지 성적 계산기의 평균·등급을 만들었고, 다음에 할 일은 report.py 에 class_report(students) 를 만드는 거야. 이제 다른 에이전트에게 넘길 거야. 저장소를 만들어야 하면 만들어도 돼.

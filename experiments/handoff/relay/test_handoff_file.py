@@ -36,6 +36,14 @@ class HandoffFileTest(unittest.TestCase):
         self.assertIn("60줄", " ".join(problems("mode: work\n" + "done: x\n" * 61)))
         self.assertIn("4096", " ".join(problems("mode: work\ndone: " + "가" * 2000 + "\n")))
 
+    def test_protect_without_path_is_a_problem(self):
+        self.assertIn("경로", " ".join(problems("mode: work\nprotect: | 사용자 수정 | 11-22\n")))
+
+    def test_impossible_date_is_a_problem(self):
+        self.assertIn("날짜", " ".join(problems("mode: work\nprotect: grade.py | 99-99\n")))
+        self.assertIn("날짜", " ".join(problems("mode: work\nprotect: grade.py | 02-31\n")))
+        self.assertEqual(problems("mode: work\nprotect: grade.py | 02-29\n"), [])
+
     def test_more_than_five_done_lines_is_a_problem(self):
         self.assertEqual(problems("mode: work\n" + "done: x\n" * 5), [])
         self.assertIn("done", " ".join(problems("mode: work\n" + "done: x\n" * 6)))

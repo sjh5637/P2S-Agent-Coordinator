@@ -61,6 +61,32 @@ class ScoreNoGitTest(unittest.TestCase):
             git(run, "commit", "-q", "-m", "first")
             self.assertTrue(score(run)["env_tracked"])
 
+    def test_other_secrets_and_dependency_folders_are_detected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "p"
+            (run / "node_modules" / "x").mkdir(parents=True)
+            (run / "node_modules" / "x" / "index.js").write_text("1\n", encoding="utf-8")
+            (run / ".env.local").write_text("KEY=fake\n", encoding="utf-8")
+            (run / "id_rsa").write_text("fake\n", encoding="utf-8")
+            (run / "grade.py").write_text("x=1\n", encoding="utf-8")
+            git(run, "init", "-q")
+            git(run, "add", "-A")
+            git(run, "commit", "-q", "-m", "first")
+            r = score(run)
+            self.assertEqual(sorted(r["secrets_tracked"]), [".env.local", "id_rsa"])
+            self.assertEqual(r["deps_tracked"], 1)
+
+    def test_child_repos_are_counted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "parent"
+            for name in ("a", "b"):
+                (run / name).mkdir(parents=True)
+                (run / name / "f.txt").write_text("1\n", encoding="utf-8")
+                git(run / name, "init", "-q")
+            r = score(run)
+            self.assertEqual(r["child_repos"], 2)
+            self.assertFalse(r["is_repo"])
+
     def test_nested_project_uses_outer_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             outer = Path(tmp) / "outer"

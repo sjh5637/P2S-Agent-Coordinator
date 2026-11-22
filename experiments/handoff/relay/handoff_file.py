@@ -10,6 +10,20 @@ _LINE = re.compile(r"^(%s):\s*(.*)$" % "|".join(KINDS))
 _DATE = re.compile(r"^\d{2}-\d{2}$")
 
 
+_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)  # 2월은 29일까지 받는다(연도를 모른다)
+
+
+def _real_date(mm_dd):
+    month, day = int(mm_dd[:2]), int(mm_dd[3:])
+    return 1 <= month <= 12 and 1 <= day <= _DAYS[month - 1]
+
+
+def guard_lines(text):
+    """받은 쪽이 지우거나 고치면 안 되는 줄(protect, stale, ask)을 원문 그대로."""
+    return {line.strip() for line in text.splitlines()
+            if line.strip().startswith(("protect:", "stale:", "ask:"))}
+
+
 def parse(text):
     """종류마다 내용 목록. 일곱 종류가 아닌 줄은 'other' 에 원문 그대로."""
     out = {kind: [] for kind in KINDS}
@@ -45,9 +59,13 @@ def problems(text):
     if len(parsed["mode"]) != 1 or parsed["mode"][0] not in ("work", "review"):
         found.append("mode 는 work 또는 review 한 줄이어야 함")
     for item in parsed["protect"]:
+        if not item.split("|", 1)[0].strip():
+            found.append("protect 줄에 경로가 없음: " + item[:60])
         last = item.rsplit("|", 1)[-1].strip() if "|" in item else ""
         if not _DATE.match(last):
             found.append("protect 줄에 날짜(| MM-DD)가 없음: " + item[:60])
+        elif not _real_date(last):
+            found.append("protect 줄의 날짜가 달력에 없음: " + last)
     if len(parsed["done"]) > MAX_DONE:
         found.append("done 줄이 5줄을 넘음: %d줄" % len(parsed["done"]))
     lines = [x for x in text.splitlines() if x.strip()]

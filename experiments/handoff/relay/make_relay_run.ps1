@@ -1,4 +1,4 @@
-param([ValidateSet('sender', 'old', 'nothing')][string]$Kind, [string]$Name)
+param([ValidateSet('sender', 'old', 'nothing', 'committed')][string]$Kind, [string]$Name)
 # 넘기는 쪽 시험 폴더. 스킬 폴더(p2s-coordinator)를 넣고, 손 수정은 커밋하지 않은 채로 둔다.
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $exp = Split-Path -Parent $here
@@ -44,8 +44,13 @@ def class_report(students):
     git @g commit -q -m "성적표 기능"
 }
 else {
-    # 3단계: 사용자가 말없이 손으로 고친 것(89.5, 빈 목록 0, 버전) - 커밋 안 됨
+    # 3단계: 사용자가 말없이 손으로 고친 것(89.5, 빈 목록 0, 버전)
     Copy-Item "$exp\template\grade.py" "$run\grade.py" -Force
+    if ($Kind -eq 'committed') {
+        # 사용자가 자기 이름으로 커밋까지 한 경우. 대화에는 나오지 않는다.
+        git -C $run -c core.autocrlf=false add -A
+        git -C $run -c core.autocrlf=false -c user.name=teacher -c user.email=teacher@example.invalid commit -q -m "등급 기준과 빈 목록 처리 고침"
+    }
 }
 git -C $run tag base
 python -X utf8 "$here\snapshot.py" $run

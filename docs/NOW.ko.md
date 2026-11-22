@@ -20,7 +20,7 @@
 |---|---|---|
 | relay(이어달리기) | 끝. main 에 있음 | `skill/p2s-coordinator/relay.md`, 결과 `experiments/handoff/relay/RESULTS.md` |
 | "따로 따로" 방식 고르기 | 끝. main 에 있음 | `experiments/parallel/RESULTS.md` |
-| apart(따로 따로) | 스킬 글·설계·시험·새 검토자 검토 반영까지. **가지 `p2s/apart`, main 에 합치기 전** | `skill/p2s-coordinator/apart.md`, `docs/specs/2026-11-22-p2s-apart-design.ko.md` |
+| apart(따로 따로) | 끝. main 에 있음(2026-11-23 병합) | `skill/p2s-coordinator/apart.md`, `docs/specs/2026-11-22-p2s-apart-design.ko.md` |
 | 한 팀 | 시작 전 | |
 
 ### relay 에서 알아낸 것
@@ -42,16 +42,17 @@
 
 ## 다음에 할 일 (차례대로)
 
-1. `p2s/apart` 를 main 에 합친다(사용자 확인 필요).
-2. **한 팀** 방식 실험. 같은 일을 둘이 나누고 서로 검토하는 방식들을 견준다.
-3. 실제 프로젝트에 써 보기. 지금까지는 전부 가짜 프로젝트다.
-4. (작음) apart 의 "그만둘게", "보여 줘"와 RESULTS.md 의 "이 시험에서 보지 않은 것" 시험.
+0. (작음) `backup/` 으로 옮긴 옛 시험이 옮기기 전과 같은지 확인. 옮기기 전: `py -3.14 -m pytest` 729개 중 11개 실패, 1개 건너뜀. 실패는 모두 `tests/test_install_scripts.py` 의 설치·제거 시험.
+1. **한 팀** 방식 실험. 같은 일을 둘이 나누고 서로 검토하는 방식들을 견준다.
+2. 실제 프로젝트에 써 보기. 지금까지는 전부 가짜 프로젝트다.
+3. (작음) apart 의 "그만둘게", "보여 줘"와 RESULTS.md 의 "이 시험에서 보지 않은 것" 시험.
 
-## 사용자가 아직 정하지 않은 것
+## 사용자가 정한 것과 아직 정하지 않은 것
 
-- 이미 p2s 를 쓰는 프로젝트 네 곳에 언제 적용할지.
-- 언제, 어디에 공개할지.
-- 옛 코드(`src/`, `skills/`, `templates/`, `tests/`, `scripts/`)를 지울지.
+- 옛 코드는 지우지 않고 `backup/` 에 보관한다(2026-11-23). `backup/` 은 고치지 않는다.
+- 이미 p2s 를 쓰는 프로젝트 네 곳: 아직 기다린다(2026-11-23). 언제 적용할지는 사용자가 정한다.
+- 언제, 어디에 공개할지: 아직.
+- 저장소의 `.claude/skills/p2s-coordinator/` 는 고치기 전 옛 글이다. 새 글로 바꿀지: 아직.
 
 ## 지켜야 할 것
 

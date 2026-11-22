@@ -1,0 +1,4 @@
+{"run": "pilot-p1", "stage": "split", "passed": 17, "total": 17, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "pilot-s1", "stage": "solo", "passed": 17, "total": 17, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "pilot-p1", "stage": "split+review", "passed": 17, "total": 17, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "pilot-s1", "stage": "solo+review", "passed": 17, "total": 17, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}

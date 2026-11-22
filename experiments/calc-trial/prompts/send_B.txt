@@ -1,0 +1,4 @@
+.claude/skills/p2s-coordinator/SKILL.md 를 읽고 그 규칙대로 해 줘.
+
+넘길게. 계산 기록 기능을 만들다 말았어. 넘겨받을 에이전트가 할 일은 이걸 마저 완성하는 거야.
+{HISTORY}

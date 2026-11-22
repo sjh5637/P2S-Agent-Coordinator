@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>계산기</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <main class="calc" aria-label="계산기">
+    <section class="screen" aria-live="polite">
+      <div class="top" id="top"></div>
+      <div class="main" id="main">0</div>
+    </section>
+
+    <section class="keys">
+      <button class="key fn" data-key="C">AC</button>
+      <button class="key fn" data-key="back" aria-label="지우기">⌫</button>
+      <button class="key fn" data-key="%">%</button>
+      <button class="key op" data-key="/" aria-label="나누기">÷</button>
+
+      <button class="key" data-key="7">7</button>
+      <button class="key" data-key="8">8</button>
+      <button class="key" data-key="9">9</button>
+      <button class="key op" data-key="*" aria-label="곱하기">×</button>
+
+      <button class="key" data-key="4">4</button>
+      <button class="key" data-key="5">5</button>
+      <button class="key" data-key="6">6</button>
+      <button class="key op" data-key="-" aria-label="빼기">−</button>
+
+      <button class="key" data-key="1">1</button>
+      <button class="key" data-key="2">2</button>
+      <button class="key" data-key="3">3</button>
+      <button class="key op" data-key="+" aria-label="더하기">+</button>
+
+      <button class="key" data-key="neg" aria-label="부호 바꾸기">±</button>
+      <button class="key" data-key="0">0</button>
+      <button class="key" data-key=".">.</button>
+      <button class="key eq" data-key="=" aria-label="계산">=</button>
+    </section>
+
+    <section class="history" aria-label="계산 기록">
+      <h2 class="history-title">기록</h2>
+      <ul id="history"></ul>
+    </section>
+
+    <p class="hint">키보드로도 쓸 수 있어요 · Enter 계산 · Esc 모두 지우기</p>
+  </main>
+
+  <script src="calc.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,180 @@
+/* 색은 모두 :root 변수로 둔다. 테마를 바꿀 때 여기만 고치면 된다. */
+:root {
+  --bg-1: #0f1028;
+  --bg-2: #241a4a;
+  --glow-a: #7c5cff;
+  --glow-b: #ff6a88;
+  --card: rgba(255, 255, 255, 0.07);
+  --card-edge: rgba(255, 255, 255, 0.14);
+  --text: #f6f5ff;
+  --muted: rgba(246, 245, 255, 0.55);
+  --key: rgba(255, 255, 255, 0.07);
+  --key-hover: rgba(255, 255, 255, 0.12);
+  --fn: rgba(255, 255, 255, 0.16);
+  --accent-1: #ff9a62;
+  --accent-2: #ff6a88;
+  --error: #ff8a9a;
+  --radius: 22px;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 16px;
+  overflow: hidden;
+  color: var(--text);
+  background: radial-gradient(120% 120% at 20% 10%, var(--bg-2) 0%, var(--bg-1) 60%);
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 뒤에서 천천히 떠다니는 빛 두 개 */
+.glow {
+  position: fixed;
+  width: 46vmax;
+  height: 46vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.45;
+  pointer-events: none;
+  animation: drift 18s ease-in-out infinite alternate;
+}
+.glow-a { background: var(--glow-a); top: -18vmax; left: -12vmax; }
+.glow-b { background: var(--glow-b); bottom: -20vmax; right: -14vmax; animation-delay: -9s; }
+
+@keyframes drift {
+  from { transform: translate(0, 0) scale(1); }
+  to { transform: translate(6vmax, 4vmax) scale(1.12); }
+}
+
+.calc {
+  position: relative;
+  width: min(360px, 100%);
+  padding: 26px 22px 18px;
+  border-radius: 34px;
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow:
+    0 30px 80px rgba(5, 4, 30, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-height: 132px;
+  padding: 8px 6px 18px;
+  text-align: right;
+}
+
+.top {
+  min-height: 24px;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;               /* 식이 길면 앞쪽이 잘리고 끝이 보이게 */
+  font-size: 18px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.main {
+  max-width: 100%;
+  white-space: nowrap;
+  font-size: 60px;
+  font-weight: 300;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s;
+}
+.main.is-error { color: var(--error); font-weight: 400; }
+.main.pop { animation: pop 0.28s ease-out; }
+
+@keyframes pop {
+  from { transform: translateY(6px); opacity: 0.2; }
+  to { transform: none; opacity: 1; }
+}
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.key {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--key);
+  color: var(--text);
+  font: inherit;
+  font-size: 26px;
+  font-weight: 400;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.12s ease, background 0.2s ease, box-shadow 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.key:hover { background: var(--key-hover); }
+.key:active, .key.is-pressed { transform: scale(0.93); }
+.key:focus-visible { outline: 2px solid var(--accent-1); outline-offset: 2px; }
+
+.key.fn { background: var(--fn); font-size: 21px; font-weight: 500; }
+
+.key.op, .key.eq {
+  background: linear-gradient(145deg, var(--accent-1), var(--accent-2));
+  font-size: 30px;
+  box-shadow: 0 8px 22px rgba(255, 106, 136, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.key.op:hover, .key.eq:hover { filter: brightness(1.08); }
+
+/* 막 누른 연산자: 뒤집힌 색 */
+.key.op.is-active {
+  background: var(--text);
+  color: var(--accent-2);
+  box-shadow: 0 8px 22px rgba(255, 255, 255, 0.18);
+}
+
+/* 계산 기록 (만드는 중) */
+.history {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-edge);
+}
+.history-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.hint {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 380px) {
+  .calc { padding: 20px 16px 14px; }
+  .keys { gap: 10px; }
+  .key { font-size: 22px; }
+  .main { font-size: 48px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow, .main.pop { animation: none; }
+}

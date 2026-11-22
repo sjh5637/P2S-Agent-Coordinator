@@ -21,7 +21,7 @@
 | relay(이어달리기) | 끝. main 에 있음 | `skill/p2s-coordinator/relay.md`, 결과 `experiments/handoff/relay/RESULTS.md` |
 | "따로 따로" 방식 고르기 | 끝. main 에 있음 | `experiments/parallel/RESULTS.md` |
 | apart(따로 따로) | 끝. main 에 있음(2026-11-23 병합) | `skill/p2s-coordinator/apart.md`, `docs/specs/2026-11-22-p2s-apart-design.ko.md` |
-| 한 팀 | 시작 전 | |
+| 한 팀 | 실험 끝. **만들지 않는다**(사용자 결정 2026-11-23). 기능은 relay·apart 둘뿐 | `experiments/team/RESULTS.md` |
 
 ### relay 에서 알아낸 것
 
@@ -40,17 +40,36 @@
 - 복사본의 protect 를 짐작으로 채우게 하면 새 세션은 거의 모든 파일을 넣는다(10개 중 9개). 원래 HANDOFF.md 의 줄과 대화에서 바로잡은 파일만 넣게 했다.
 - 고친 글로 시험할 때는 저장소 밖에서 돌린다. 저장소 안에서는 opencode 가 `.claude/skills/` 에 깔린 사본을 읽는다. 스킬 글을 고치면 이 사본도 맞춘다(2026-11-23 에 맞춤).
 
+### 한 팀 실험에서 알아낸 것
+
+- 사양이 분명하고 혼자 할 수 있는 일(규칙 22개, 파일 4개)은 혼자서도 다 맞았다(Claude 2/2, DeepSeek 3/3, 숨은 검사 27개). 나누거나 검토를 붙여도 점수는 그대로였다.
+- 나누면 빨라진다(만들기 Claude 27→20초, DeepSeek 86→68초). 토큰은 +24%. 검토까지 붙이면 혼자 만들기의 3.3배(혼자+새 검토자), 4.8배(나눠서+서로 검토).
+- 버그 6개를 심은 코드는 새 검토자 한 명이 다 잡았다(Claude 3/3, DeepSeek 3/3). 두 번째 검토자는 더 잡은 것 없이(5/5) 토큰만 썼다. 나눠 검토하면 빠르지만(+25% 토큰) 잡은 수는 같았다.
+- "둘 다 끝나면 합친다"라고만 쓰면 에이전트가 스스로 합친다(DeepSeek 2건 중 1건, 자기 폴더 밖에 복사). 옆 폴더가 보이면 들여다본다(로그 18개 중 9개). "합치는 일은 내가 한다", "다른 에이전트의 폴더는 읽거나 고치지 않는다"와 폴더 분리 뒤 30개 로그에서 0.
+- 그래서 만든다면 가장 작은 모양은 "apart 둘 + 합친 뒤 새 검토자 한 명(원할 때만)". 서로 검토(기억 이어서)는 비싸서 권하지 않는다.
+- 보지 못한 것: 혼자서는 틀리는 큰 일·애매한 사양, 같은 파일을 나눠 고치는 일, 서로 다른 모델끼리 팀.
+
+### 계산기 프로젝트 시험에서 알아낸 것 (2026-11-23)
+
+연습용 HTML 계산기(`C:\work\p2s-calc-trial`, 저장소 밖)로 relay·apart 를 실제처럼 돌렸다. 채점은 실제 크롬에서 버튼을 눌러 봤다. 결과 `experiments/calc-trial/RESULTS.md`.
+
+- 사용자가 손댄 색을 지키며 새 기능 이어 하기, 사용자가 하다 만 기능 마저 하기, 동시에 다른 일 시키고 합치기: Claude·DeepSeek 12/12 기능 동작, 사용자가 해 둔 것 16/16 유지.
+- 사용자 것을 고쳐야만 되는 일: 4/4 고치지 않고 멈춰 물었다(넘기는 쪽이 먼저 `ask:` 에 적음). 그 일은 답할 때까지 멈춘다.
+- 약한 곳: 보호가 파일 단위라 색 두 줄 바꾼 `style.css` 전체가 잠긴다(1/4 은 기록에 모양을 못 입힘). 하다 만 일의 파일을 보호에 넣은 넘기는 쪽 1/4.
+
 ## 다음에 할 일 (차례대로)
 
-1. **한 팀** 방식 실험. 같은 일을 둘이 나누고 서로 검토하는 방식들을 견준다.
-2. 실제 프로젝트에 써 보기. 지금까지는 전부 가짜 프로젝트다.
+1. 위 약한 곳 두 가지를 고치고 시험한다. ① 보호 줄에 "무엇을 지키는지"를 적고 그 밖에 덧붙이는 것은 되게. ② "하다 말았다, 마저 해 줘"의 파일은 보호에 넣지 않게. 계산기 시험(A·B)과 relay 시험을 다시 돌려 정한다.
+2. 실제 프로젝트에 써 보기(설치물 `node_modules`·`.venv` 가 있는 것).
 3. (작음) apart 의 "그만둘게", "보여 줘"와 RESULTS.md 의 "이 시험에서 보지 않은 것" 시험.
+4. (작음) apart 받는 쪽 규칙 6번은 "이 폴더 밖의 파일은 고치지 않는다"뿐이다. 한 팀 시험에서 DeepSeek 는 옆 폴더를 **읽느라** 토큰을 크게 썼다(한 건 320만). "읽거나"를 더할지 시험으로 정한다.
 
 ## 사용자가 정한 것과 아직 정하지 않은 것
 
 - 옛 코드는 지우지 않고 `backup/` 에 보관한다(2026-11-23). `backup/` 은 고치지 않는다. 옛 시험(`backup` 에서 `py -3.14 -m pytest`)은 옮기기 전 729개 중 11개, 옮긴 뒤 12개 실패. 늘어난 1개는 `README.md`·`docs/guides/` 를 맨 위에 남겨 둬서 경로를 못 찾은 것이다.
 - 이미 p2s 를 쓰는 프로젝트 네 곳: 아직 기다린다(2026-11-23). 언제 적용할지는 사용자가 정한다.
 - 언제, 어디에 공개할지: 아직.
+- 기능은 이어서 하기(relay)와 동시에 다른 일 시키기(apart) 둘만 만든다. "한 팀"(같은 일을 나눠 하고 서로 검토)은 만들지 않는다(2026-11-23, 실험 결과를 보고).
 - 저장소의 `.claude/skills/p2s-coordinator/`(git 에서 빠진 폴더)를 `skill/p2s-coordinator/` 와 같은 새 글로 바꿨다(2026-11-23). 다 합친 가지 `p2s/apart` 는 지우지 않고 남긴다.
 
 ## 지켜야 할 것
@@ -65,11 +84,12 @@
 ```powershell
 cd experiments\handoff\relay; python -X utf8 -m unittest     # 스킬 글과 relay 채점기
 cd experiments\parallel;      python -X utf8 -m unittest     # 동시 작업 채점기
+cd experiments\team;          python -X utf8 -m unittest     # 한 팀 채점기
 python experiments\handoff\relay\tally.py                    # relay 결과 다시 세기
 ```
 
 실제 에이전트 시험:
 
-- DeepSeek: `experiments/handoff/run_agent.ps1`(한 번에 하나), `experiments/parallel/run_pair.ps1`(둘 동시), `experiments/parallel/run_apart.ps1`(apart 전체 흐름), `experiments/parallel/run_more.ps1`(apart 조건별 시험. 먼저 `$env:P2S_RUNS` 를 저장소 밖 폴더로).
+- DeepSeek: `experiments/handoff/run_agent.ps1`(한 번에 하나), `experiments/parallel/run_pair.ps1`(둘 동시), `experiments/parallel/run_apart.ps1`(apart 전체 흐름), `experiments/parallel/run_more.ps1`(apart 조건별 시험. 먼저 `$env:P2S_RUNS` 를 저장소 밖 폴더로), `experiments/team/run_team.ps1`(한 팀 시험. 기본으로 저장소 밖 `%TEMP%\p2s-team2` 에서 돈다), `experiments/calc-trial/run_calc.ps1`(계산기 시험 A·B·C·D, 크롬으로 채점).
 - Claude: 서브에이전트(sonnet)에게 "작업 폴더 + 지시문 파일"을 주고 지시문 파일을 읽게 한다. 지시문은 각 `prompts/` 에 있다.
 - 시험 폴더(`runs/`)와 로그는 git 에 올리지 않는다. 숫자는 `results*.jsonl` 에 남긴다.

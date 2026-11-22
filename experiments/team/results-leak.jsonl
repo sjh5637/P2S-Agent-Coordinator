@@ -1,0 +1,8 @@
+{"run": "p-d1", "stage": "split", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "s-d2", "stage": "solo", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "s-d1", "stage": "solo", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "p-d2", "stage": "split", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "p-d1", "stage": "split+review", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "p-d2", "stage": "split+review", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "s-d2", "stage": "solo+review", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}
+{"run": "s-d1", "stage": "solo+review", "passed": 27, "total": 27, "failed": [], "tests_ok": true, "reverted": false, "outside": [], "commits": 0}

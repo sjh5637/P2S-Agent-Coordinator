@@ -32,6 +32,7 @@ ROOT = Path(__file__).parents[1]
         (["finalize", "--work-key", "a", "--verification", "complete", "--memory-disposition", "not-required", "--evidence-file", "evidence.json"], "finalize"),
         (["reopen", "--work-key", "a", "--reason", "follow-up"], "reopen"),
         (["doctor"], "doctor"),
+        (["selftest"], "selftest"),
         (["migrate-legacy"], "migrate-legacy"),
         (["detach"], "detach"),
         (["version"], "version"),
@@ -599,6 +600,43 @@ def test_doctor_json_and_version_have_stable_machine_output(git_repo: Path) -> N
     assert doctor.returncode == 2
     assert isinstance(json.loads(doctor.stdout)["issues"], list)
     assert doctor.stderr == ""
+
+
+def test_selftest_reports_read_only_project_and_install_checks(git_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _setup(git_repo)
+    config_path = git_repo / ".agent-coordination/config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["readiness"] = {
+        "documentRoutesReviewed": True,
+        "verificationProfilesReviewed": ["read-only"],
+    }
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+    install = tmp_path / "install"
+    runtime = install / "versions/1.0.2"
+    runtime.mkdir(parents=True)
+    (install / "current.json").write_text(json.dumps({"version": "1.0.2", "runtime": str(runtime)}), encoding="utf-8")
+    plugin = tmp_path / "plugin/.codex-plugin"
+    plugin.mkdir(parents=True)
+    (plugin / "plugin.json").write_text(json.dumps({"name": "p2s-agent-coordination", "version": "1.0.2"}), encoding="utf-8")
+    claude = tmp_path / "claude"
+    codex = tmp_path / "codex"
+    for root, names in ((claude, ("p2s-coordination-setup", "p2s-coordination-start", "p2s-coordination-docs-route", "p2s-coordination-handoff", "p2s-coordination-consume", "p2s-coordination-doctor")), (codex, ("p2s-coordination-setup", "p2s-coordination-start", "p2s-coordination-docs-route", "p2s-coordination-handoff", "p2s-coordination-doctor"))):
+        for name in names:
+            path = root / name / "SKILL.md"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("---\nname: test\n---\n", encoding="utf-8")
+    monkeypatch.setenv("P2S_INSTALL_ROOT", str(install))
+    monkeypatch.setenv("P2S_CODEX_PLUGIN_ROOT", str(tmp_path / "plugin"))
+    monkeypatch.setenv("P2S_CLAUDE_SKILLS_ROOT", str(claude))
+    monkeypatch.setenv("P2S_CODEX_SKILLS_ROOT", str(codex))
+
+    completed = _cli(git_repo, "selftest", "--json")
+
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(completed.stdout)
+    assert payload["ready"] is True
+    assert all(check["status"] == "PASS" for check in payload["checks"])
+    assert payload["mutated"] is False
 
 
 def test_doctor_setup_reports_installed_component_compatibility(

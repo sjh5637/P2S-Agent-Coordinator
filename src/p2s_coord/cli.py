@@ -29,6 +29,7 @@ from p2s_coord.legacy import (
 from p2s_coord.planning import MutationPlan, apply_plan
 from p2s_coord.routing import route_documents
 from p2s_coord.setup_service import build_setup_plan
+from p2s_coord.selftest import run_selftest
 
 
 _CHANGE_TYPES = (
@@ -111,6 +112,9 @@ def build_parser() -> argparse.ArgumentParser:
     doctor = subparsers.add_parser("doctor")
     doctor.add_argument("--setup", action="store_true")
     doctor.add_argument("--json", action="store_true")
+
+    selftest = subparsers.add_parser("selftest")
+    selftest.add_argument("--json", action="store_true")
 
     for name in ("migrate-legacy", "detach"):
         planned = subparsers.add_parser(name)
@@ -342,6 +346,19 @@ def handle_doctor(args: argparse.Namespace) -> int:
     return result.exit_code
 
 
+def handle_selftest(args: argparse.Namespace) -> int:
+    payload = run_selftest(args.repo)
+    if args.json:
+        _emit(payload)
+    else:
+        for check in payload["checks"]:
+            print(f"{check['status']}: {check['name']} - {check['message']}")
+            if "remediation" in check:
+                print(f"  remedy: {check['remediation']}")
+        print("READY" if payload["ready"] else "NOT READY")
+    return 0 if payload["ready"] else 2
+
+
 def handle_migrate_legacy(args: argparse.Namespace) -> int:
     return _apply_or_print(build_migration_plan(args.repo), args.apply)
 
@@ -365,6 +382,7 @@ def dispatch(namespace: argparse.Namespace) -> int:
         "finalize": handle_finalize,
         "reopen": handle_reopen,
         "doctor": handle_doctor,
+        "selftest": handle_selftest,
         "migrate-legacy": handle_migrate_legacy,
         "detach": handle_detach,
     }

@@ -487,14 +487,21 @@ def _read_existing(
     lifecycle = metadata.get("lifecycle")
     if lifecycle == "active":
         try:
-            from .finalize_service import _read_handoff
+            from .finalize_service import _artifact_fingerprint, _read_handoff
 
             metadata, body, strict_path, _ = _read_handoff(root, work_key)
         except (ConfigError, OSError, OverflowError, UnicodeError, ValueError) as error:
             raise ConflictError("existing active handoff is not safely replaceable") from error
         if strict_path != path:
             raise ConflictError("existing active handoff path is invalid")
-        _validated_reopen_history(root, work_key, metadata.get("reopenHistory"))
+        if "reopenHistory" in metadata:
+            _validated_reopen_history(root, work_key, metadata["reopenHistory"])
+        elif not (
+            metadata.get("verificationResult") == "partial"
+            and metadata.get("finalizeFingerprint")
+            == _artifact_fingerprint(metadata, body)
+        ):
+            raise ConflictError("existing active handoff has invalid reopen history")
     elif lifecycle not in {"handoff-pending", "blocked", "paused"}:
         raise ConflictError("existing handoff is not safely replaceable")
     return metadata, body, text
@@ -599,10 +606,14 @@ def _create_handoff_from_report(
                     )
                 except FileExistsError as error:
                     raise ConflictError("handoff was published concurrently") from error
-            elif "reopenHistory" in existing[0]:
-                metadata["reopenHistory"] = _validated_reopen_history(
-                    root, validated_key, existing[0]["reopenHistory"]
-                )
+            elif (
+                existing[0].get("lifecycle") == "active"
+                or "reopenHistory" in existing[0]
+            ):
+                if "reopenHistory" in existing[0]:
+                    metadata["reopenHistory"] = _validated_reopen_history(
+                        root, validated_key, existing[0]["reopenHistory"]
+                    )
                 text = "---\n" + json.dumps(
                     metadata, ensure_ascii=False, indent=2, sort_keys=True
                 ) + f"\n---\n{body}"
@@ -610,41 +621,35 @@ def _create_handoff_from_report(
                     raise ConfigError("handoff is too large")
                 if _same_evidence(existing, metadata, body):
                     return target
-                if existing[0].get("lifecycle") != "active":
-                    _require_matching_provenance(existing[0], metadata)
-                    atomic_write_text(
-                        target, text, validate=validate_output_directories
-                    )
-                else:
-                    prior_text = existing[2]
-                    atomic_write_text(
-                        target, text, validate=validate_output_directories
-                    )
-                    try:
-                        from .finalize_service import _update_active
+                prior_text = existing[2]
+                atomic_write_text(
+                    target, text, validate=validate_output_directories
+                )
+                try:
+                    from .finalize_service import _update_active
 
-                        _update_active(
-                            root,
-                            validated_key,
-                            "handoff-pending",
-                            "unverified",
-                            list(metadata["items"]),
-                            str(metadata["recordedAt"]),
+                    _update_active(
+                        root,
+                        validated_key,
+                        "handoff-pending",
+                        "unverified",
+                        list(metadata["items"]),
+                        str(metadata["recordedAt"]),
+                    )
+                except BaseException as primary_error:
+                    try:
+                        atomic_write_text(
+                            target,
+                            prior_text,
+                            validate=validate_output_directories,
                         )
-                    except BaseException as primary_error:
-                        try:
-                            atomic_write_text(
-                                target,
-                                prior_text,
-                                validate=validate_output_directories,
-                            )
-                        except BaseException as rollback_error:
-                            raise StateConsistencyError(
-                                "reopened handoff refresh",
-                                primary_error,
-                                rollback_error,
-                            ) from rollback_error
-                        raise
+                    except BaseException as rollback_error:
+                        raise StateConsistencyError(
+                            "active handoff refresh",
+                            primary_error,
+                            rollback_error,
+                        ) from rollback_error
+                    raise
             elif _same_evidence(existing, metadata, body):
                 return target
             else:

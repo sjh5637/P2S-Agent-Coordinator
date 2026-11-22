@@ -212,6 +212,52 @@ def test_partial_claimless_handoff_creates_resumable_active_record(git_repo: Pat
     assert record["owner"] == "claimless"
     assert record["lifecycleState"] == "active"
 
+def test_partial_claimless_handoff_can_be_refreshed_and_completed(git_repo: Path) -> None:
+    write_config(git_repo)
+    handoff = publish(git_repo)
+    finalize(
+        git_repo,
+        "work",
+        "partial",
+        "not-required",
+        evidence(git_repo, {"items": {}, "tests": []}),
+        "active",
+    )
+    partial = consume(git_repo, "work")
+    assert partial.metadata["lifecycle"] == "active"
+    assert partial.metadata["verificationResult"] == "partial"
+    assert "reopenHistory" not in partial.metadata
+
+    follow_up_report = git_repo / "follow-up-report.json"
+    follow_up_report.write_text(
+        json.dumps(report(summary="Complete follow-up verification.")),
+        encoding="utf-8",
+    )
+    create_handoff(git_repo, "work", follow_up_report)
+
+    refreshed = consume(git_repo, "work")
+    assert refreshed.snapshot_matches
+    assert refreshed.metadata["lifecycle"] == "handoff-pending"
+    assert refreshed.metadata["verificationResult"] == "unverified"
+
+    finalize(
+        git_repo,
+        "work",
+        "complete",
+        "not-required",
+        success_evidence(git_repo),
+        None,
+    )
+
+    assert not handoff.exists()
+    assert ActiveIndexStore(git_repo).load() == []
+    ledger = (git_repo / ".agent-coordination" / "ledger.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Work-Key=work;" in ledger
+    assert list((git_repo / ".agent-coordination" / "archive").rglob("work.md"))
+
+
 def test_complete_forbids_snapshot_drift(git_repo: Path) -> None:
     write_config(git_repo)
     changed = git_repo / "changed.txt"

@@ -25,7 +25,7 @@ TEST_OK = "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_ok(sel
 
 
 def git(run, *args):
-    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=run, check=True,
+    subprocess.run(["git", "-c", "core.autocrlf=false", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=run, check=True,
                    capture_output=True)
 
 

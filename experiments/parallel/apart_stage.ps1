@@ -9,7 +9,7 @@ param(
 #   after-merge  합치기를 채점한다
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repo = Split-Path -Parent (Split-Path -Parent $here)
-$runs = Join-Path $here 'runs'
+$runs = if ($env:P2S_RUNS) { $env:P2S_RUNS } else { Join-Path $here 'runs' }  # 저장소 밖에서 돌리려면 P2S_RUNS
 function Save-Score($name, $stage) {
     $line = python -X utf8 "$here\score_apart.py" --stage $stage (Join-Path $runs $name)
     $obj = $line | ConvertFrom-Json

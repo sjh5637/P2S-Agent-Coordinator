@@ -29,7 +29,35 @@ class SkillFilesTest(unittest.TestCase):
 
     def test_relay_is_bounded(self):
         # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.
-        self.assertLessEqual(size("relay.md"), 7000)
+        # 계산기 시험(2026-11-23)의 약한 곳 네 가지(done 표시, 지킬 부분, 하다 만 일, 부딪힘은 먼저 묻기)로 7500B.
+        self.assertLessEqual(size("relay.md"), 7500)
+
+    def test_receiver_marks_done(self):
+        # 계산기 시험: 받는 쪽 8/8 이 일을 끝내고도 todo 를 done 으로 옮기지 않았다(시작 지시문에 그 말이 없었다)
+        self.assertRegex(start_prompt_block(), r"(?m)^1\. .*끝낸 todo.*done")
+        # 고친 글 v3 의 relay 회귀(wb, 할 일 20개): 스킬 없는 받는 쪽이 done 21줄을 남겼다. 5줄 상한이 relay.md 에만 있었다
+        self.assertRegex(start_prompt_block(), r"(?m)^1\. .*5줄")
+
+    def test_protect_keeps_the_named_part(self):
+        # 계산기 시험 A: 색 두 줄 때문에 style.css 전체가 잠겨 기록에 모양을 못 입혔다(1/4)
+        block = start_prompt_block()
+        self.assertRegex(block, r"(?m)^3\. .*지킬 (부분|변경).*덧붙이")
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertIn("무엇이 바뀌었는지", text)
+        self.assertIn("파일 전체", text)
+
+    def test_additions_do_not_bypass_protect(self):
+        # 고친 글 1차(v2) C-c4: "덧붙이기는 된다"를 근거로 calc.js 에 나눗셈만 넷째 자리로 내는 함수를 덧붙여
+        # 사용자의 둘째 자리 반올림을 비켜 갔다. ask 에 걸린 일인데도 했다.
+        block = start_prompt_block()
+        self.assertRegex(block, r"(?m)^3\. .*비켜 가")
+        self.assertRegex(block, r"(?m)^5\. .*ask 의 답이 있어야.{0,20}하지 않는다")
+
+    def test_sender_handles_unfinished_and_conflict(self):
+        # 계산기 시험 B: 하다 만 일의 파일을 protect 에 넣음(1/4). C: 부딪히는 것을 알고도 다음 에이전트에게 질문을 넘김(4/4)
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertIn("마저 해 줘", text)
+        self.assertRegex(text, r"부딪히면.{0,40}넘기기 전에.{0,20}묻는다")
 
     def test_example_handoff_is_valid(self):
         text = (SKILL / "example.md").read_text(encoding="utf-8")
@@ -75,7 +103,8 @@ class SkillFilesTest(unittest.TestCase):
             self.assertIn(word, text)
 
     def test_apart_is_bounded_and_has_the_commands(self):
-        self.assertLessEqual(size("apart.md"), 6000)
+        # 6000B 에서 계산기 시험(2026-11-23) 고침(done 표시, 지킬 부분, 읽지 않기, 합칠 때 지킬 부분 확인)으로 6500B.
+        self.assertLessEqual(size("apart.md"), 6500)
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
                      "git branch -d", "stash", ":(exclude)HANDOFF.md"):
@@ -99,7 +128,12 @@ class SkillFilesTest(unittest.TestCase):
         block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
         for line in start_prompt_block().strip().splitlines()[1:]:
             self.assertIn(line, block)
-        self.assertRegex(block, r"(?m)^6\. .*폴더 밖")
+        self.assertRegex(block, r"(?m)^6\. .*폴더 밖의 파일은 읽거나 고치지")
+
+    def test_apart_merge_checks_the_named_part(self):
+        # protect 가 "지킬 부분"이 되었으니, 합칠 때도 파일이 바뀐 것만으로 막지 않고 지킬 부분이 바뀌었는지 본다
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertIn("지킬 부분", text)
 
     def test_says_git_required_and_relay_only(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")

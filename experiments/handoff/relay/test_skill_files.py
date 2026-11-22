@@ -64,6 +64,27 @@ class SkillFilesTest(unittest.TestCase):
         self.assertIn("만들어도 된다고 했어도", text)
         self.assertIn("빼고 만드는 것도", text)
 
+    def test_entry_routes_to_apart(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        for word in ("apart.md", "따로 시킬게", "합쳐 줘"):
+            self.assertIn(word, text)
+
+    def test_apart_is_bounded_and_has_the_commands(self):
+        raw = (SKILL / "apart.md").read_bytes()
+        self.assertLessEqual(len(raw), 5000)
+        text = raw.decode("utf-8")
+        for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
+                     "git branch -d", "`-D`", "stash", ":(exclude)HANDOFF.md"):
+            self.assertIn(word, text)
+
+    def test_apart_start_prompt_keeps_the_relay_rules(self):
+        # 받는 쪽은 스킬이 없을 수 있다. relay 의 다섯 줄이 그대로 들어 있어야 보호가 따라간다.
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
+        for line in start_prompt_block().strip().splitlines()[1:]:
+            self.assertIn(line, block)
+        self.assertRegex(block, r"(?m)^6\. .*폴더 밖")
+
     def test_says_git_required_and_relay_only(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("git", text)

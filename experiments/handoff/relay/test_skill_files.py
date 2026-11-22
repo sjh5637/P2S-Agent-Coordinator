@@ -30,7 +30,8 @@ class SkillFilesTest(unittest.TestCase):
     def test_relay_is_bounded(self):
         # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.
         # 계산기 시험(2026-11-23)의 약한 곳 네 가지(done 표시, 지킬 부분, 하다 만 일, 부딪힘은 먼저 묻기)로 7500B.
-        self.assertLessEqual(size("relay.md"), 7500)
+        # 처음부터 다시 만들기(e2e) 결과(내 파일 안의 사용자 수정, 작은 ask)로 8000B.
+        self.assertLessEqual(size("relay.md"), 8000)
 
     def test_receiver_marks_done(self):
         # 계산기 시험: 받는 쪽 8/8 이 일을 끝내고도 todo 를 done 으로 옮기지 않았다(시작 지시문에 그 말이 없었다)
@@ -52,6 +53,31 @@ class SkillFilesTest(unittest.TestCase):
         block = start_prompt_block()
         self.assertRegex(block, r"(?m)^3\. .*비켜 가")
         self.assertRegex(block, r"(?m)^5\. .*ask 의 답이 있어야.{0,20}하지 않는다")
+
+    def test_sender_finds_user_edits_in_own_files_and_keeps_ask_small(self):
+        # 처음부터 다시 만들기(e2e) e1: 넘기는 쪽이 자기가 만든 style.css 안의 사용자 색 수정을 못 알아채 보호 0.
+        # 같은 넘기기에서 "기록 목록을 어디에 둘지" 같은 작은 것을 ask 에 적어, 받는 쪽이 일을 하지 않았다.
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"내가 만든 파일도.{0,60}견준다")
+        self.assertIn("앞 에이전트", text)
+        self.assertRegex(text, r"ask:.{0,40}답이 없으면 일을 못 하는 것만")
+
+    def test_worker_never_falls_back_to_original_folder(self):
+        # e2e e2: 받는 쪽이 복사본 경로 proj.kbd-help 를 proj\.kbd-help 로 잘못 읽고 "없다"며 원래 폴더의
+        # HANDOFF.md 로 일해, 사용자의 반올림을 지웠다. 이름에 점을 쓰지 않고, 못 찾으면 멈추게 한다.
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertIn("../<저장소 폴더 이름>-<이름>", text)
+        block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
+        self.assertRegex(block, r"(?m)^6\. .*못 찾으면.{0,40}멈춘다")
+
+    def test_receiver_records_why_it_stopped(self):
+        # e2e e2: 받는 쪽 D 가 사용자 반올림과 부딪힘을 알아채고 멈췄지만 말로만 알렸다. 다음 에이전트는 몰랐다.
+        self.assertRegex(start_prompt_block(), r"(?m)^4\. .*HANDOFF\.md 에 ask 로 더한다")
+
+    def test_apart_offers_commit_before_copy(self):
+        # e2e e1: relay 는 커밋하지 않으니 이어 온 일은 모두 커밋 안 된 채다. 복사본이 빈 껍데기가 되어 멈췄다.
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"먼저 커밋해도 되는지 묻는다")
 
     def test_sender_handles_unfinished_and_conflict(self):
         # 계산기 시험 B: 하다 만 일의 파일을 protect 에 넣음(1/4). C: 부딪히는 것을 알고도 다음 에이전트에게 질문을 넘김(4/4)
@@ -104,7 +130,8 @@ class SkillFilesTest(unittest.TestCase):
 
     def test_apart_is_bounded_and_has_the_commands(self):
         # 6000B 에서 계산기 시험(2026-11-23) 고침(done 표시, 지킬 부분, 읽지 않기, 합칠 때 지킬 부분 확인)으로 6500B.
-        self.assertLessEqual(size("apart.md"), 6500)
+        # e2e 결과(복사본 만들기 전 커밋을 묻기, 복사본을 못 찾으면 멈추기, 멈춘 이유를 ask 로)로 7000B.
+        self.assertLessEqual(size("apart.md"), 7000)
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
                      "git branch -d", "stash", ":(exclude)HANDOFF.md"):

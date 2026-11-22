@@ -1,0 +1,4 @@
+.claude/skills/p2s-coordinator/SKILL.md 를 읽고 그 규칙대로 해 줘.
+
+넘길게. 테마 전환을 내가 만들다 말았어. 넘겨받을 에이전트가 이걸 마저 완성해 줘.
+{THEME}

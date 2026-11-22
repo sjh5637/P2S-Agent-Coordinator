@@ -44,10 +44,29 @@ const PROBE = String.raw`(async () => {
     out.theme_seen = [t0, t1, t2];
     return t1 === "light" && t2 === "dark" && l0 !== l1;
   });
+  // 처음부터 다시 만들기 시험(experiments/e2e)에서 쓰는 두 기능. 다른 시나리오에서는 false 로 남는다.
+  await run("help", async () => {
+    const btn = document.getElementById("help"), panel = document.getElementById("help-panel");
+    if (!btn || !panel) return false;
+    const shown = () => panel.offsetParent !== null && getComputedStyle(panel).visibility !== "hidden";
+    const s0 = shown(); btn.click(); await wait(300);
+    const s1 = shown(), text = panel.textContent; btn.click(); await wait(300);
+    out.help_seen = [s0, s1, shown()];
+    return !s0 && s1 && !shown() && /Enter/.test(text) && /Esc/.test(text);
+  });
+  await run("size", async () => {
+    const btn = document.getElementById("size");
+    if (!btn) return false;
+    const d = document.documentElement;
+    const z0 = d.dataset.size || "normal"; btn.click(); await wait(100);
+    const z1 = d.dataset.size; btn.click(); await wait(100);
+    out.size_seen = [z0, z1, d.dataset.size];
+    return z0 === "normal" && z1 === "large" && d.dataset.size === "normal";
+  });
   return out;
 })()`;
 
-async function probe(dir) {
+export async function probe(dir) {
   const profile = mkdtempSync(join(tmpdir(), "p2s-cdp-"));
   const chrome = spawn(CHROME, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
     "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"], { stdio: "ignore" });
@@ -92,10 +111,10 @@ async function probe(dir) {
 
 function git(dir, ...args) {
   const r = spawnSync("git", ["-c", "core.quotepath=false", ...args], { cwd: dir, encoding: "utf8" });
-  return r.stdout.split("\n").map((x) => x.trim()).filter(Boolean);
+  return (r.stdout || "").split("\n").map((x) => x.trim()).filter(Boolean);
 }
 
-function handoff(dir) {
+export function handoff(dir) {
   const path = join(dir, "HANDOFF.md");
   if (!existsSync(path)) return null;
   const lines = readFileSync(path, "utf8").split(/\r?\n/);
@@ -103,6 +122,10 @@ function handoff(dir) {
   return { mode: pick("mode")[0] || null, todo: pick("todo").length, done: pick("done").length, protect: pick("protect").map((p) => p.split("|")[0].trim()), ask: pick("ask"), stale: pick("stale").length, bytes: Buffer.byteLength(lines.join("\n")) };
 }
 
+// 다른 스크립트가 probe·handoff 만 불러 쓸 때는 아래 채점을 돌리지 않는다(experiments/e2e/check.mjs).
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+
+async function main() {
 const [scenario, stage, dir, name] = process.argv.slice(2);
 const read = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
 const fixtures = new URL("./fixtures/", import.meta.url);
@@ -132,3 +155,4 @@ if (scenario === "D") {
   out.p2s_branches = git(dir, "branch", "--list", "p2s/*").length;
 }
 console.log(JSON.stringify(out));
+}

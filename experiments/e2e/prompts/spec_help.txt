@@ -1,0 +1,1 @@
+키보드 도움말: 계산기에 <button id="help"> 를 둔다. 누르면 <div id="help-panel"> 이 보이고 다시 누르면 숨는다. 처음은 숨김. 패널에는 키보드 단축키 목록(숫자, + - * /, Enter, Backspace, Esc)을 적는다. 계산 시험(test/)도 통과해야 한다.

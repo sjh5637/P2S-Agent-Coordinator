@@ -1,0 +1,1 @@
+결과 글자 크기 전환: 계산기에 <button id="size"> 를 둔다. 누를 때마다 <html> 의 data-size 가 "normal" 과 "large" 를 오간다. 처음은 "normal". "large" 에서는 큰 숫자(#main)가 더 크게 보인다. 계산 시험(test/)도 통과해야 한다.

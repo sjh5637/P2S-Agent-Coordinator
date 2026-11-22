@@ -1,0 +1,5 @@
+p2s-coordinator/SKILL.md 를 읽고 그 규칙대로 해 줘.
+
+나는 지금 이 폴더에서 class_report 를 만들려고 해. 그동안 다른 에이전트한테 아래 일을 따로 시킬게.
+
+report.py 에 top_student(students) 를 만든다. 평균이 가장 높은 학생의 이름을 돌려준다. 평균이 같으면 가나다순으로 앞선 이름, 학생이 없으면 None. 예: {"나":[90,90],"가":[90,90],"다":[10]} -> "가". 평균은 grade.py 의 average 를 쓴다. test_report.py 에 테스트도 넣는다.

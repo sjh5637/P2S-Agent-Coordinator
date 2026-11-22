@@ -64,6 +64,39 @@ class SkillFilesTest(unittest.TestCase):
         self.assertIn("만들어도 된다고 했어도", text)
         self.assertIn("빼고 만드는 것도", text)
 
+    def test_entry_routes_to_apart(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        for word in ("apart.md", "따로 시킬게", "합쳐 줘"):
+            self.assertIn(word, text)
+
+    def test_apart_is_bounded_and_has_the_commands(self):
+        raw = (SKILL / "apart.md").read_bytes()
+        self.assertLessEqual(len(raw), 6000)
+        text = raw.decode("utf-8")
+        for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
+                     "git branch -d", "stash", ":(exclude)HANDOFF.md"):
+            self.assertIn(word, text)
+
+    def test_apart_closes_the_review_holes(self):
+        # 새 검토자 지적(2026-11-23): 하위 폴더, 이미 있는 이름, 복사본의 비밀 파일, 범위 밖 변경, 받는 쪽이 한 커밋,
+        # 무시 파일 정리, 그만두기, 답을 못 듣는 경우, 남은 가지 보기
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        for word in ("--show-toplevel", "`-B`", "HEAD...p2s/", "git log HEAD..p2s/", "status --short --ignored",
+                     "git branch -D", "git add <푼 파일>", "답을 들을 수 없으면", 'git branch --list "p2s/*"',
+                     "git branch --show-current", "복사본마다 하나씩"):
+            self.assertIn(word, text)
+
+    def test_entry_knows_stop_words(self):
+        self.assertIn("그만둘게", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
+
+    def test_apart_start_prompt_keeps_the_relay_rules(self):
+        # 받는 쪽은 스킬이 없을 수 있다. relay 의 다섯 줄이 그대로 들어 있어야 보호가 따라간다.
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
+        for line in start_prompt_block().strip().splitlines()[1:]:
+            self.assertIn(line, block)
+        self.assertRegex(block, r"(?m)^6\. .*폴더 밖")
+
     def test_says_git_required_and_relay_only(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("git", text)

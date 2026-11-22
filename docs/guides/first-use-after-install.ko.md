@@ -68,6 +68,14 @@ planId, Git 상태, 변경 예정 파일, 기존 `CLAUDE.md`/`AGENTS.md` 영향,
 
 프로젝트 연결 뒤 매 작업마다 모든 skill을 수동 실행할 필요는 없다. 작업 의도를 자연어로 말하면 description에 맞는 skill이 선택될 수 있다. 확실히 적용하려면 이름을 요청에 포함한다. 설치된 P2S skill은 `$P2S` 절대 launcher를 사용하도록 안내한다.
 
+Ready 상태와 설치된 skill을 한 번에 읽기 전용으로 확인하려면 다음을 실행한다.
+
+```powershell
+& $P2S --repo <현재 Git root> selftest --json
+```
+
+`READY`가 아니면 각 check의 remediation을 따른다. selftest는 파일을 수정하지 않고 claim도 만들지 않는다.
+
 | 상황 | 권장 skill | 예시 요청 |
 | --- | --- | --- |
 | 작업 시작·현재 규칙 확인 | `p2s-coordination-start` | `p2s-coordination-start을 사용해 lib/a.dart 수정 작업을 시작해줘.` |

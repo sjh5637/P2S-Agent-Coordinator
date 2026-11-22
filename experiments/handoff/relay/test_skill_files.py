@@ -37,6 +37,10 @@ class SkillFilesTest(unittest.TestCase):
             self.assertIn(word, block)
         self.assertEqual(len(re.findall(r"(?m)^\d\. ", block)), 5)
 
+    def test_start_prompt_file_matches_skill(self):
+        start = (Path(__file__).resolve().parent / "prompts" / "start.txt").read_text(encoding="utf-8")
+        self.assertEqual(start.strip(), start_prompt_block().strip())
+
     def test_says_git_required_and_relay_only(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("git", text)

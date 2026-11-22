@@ -1,0 +1,1 @@
+report.py 에 class_report(students) 를 만들어 줘. 이름 가나다순으로 "이름: 평균 (등급)" 목록을 돌려준다. 예: {"가":[80,90]} -> ["가: 85.0 (B)"]. 평균과 등급은 grade.py 의 average, letter 를 쓴다. test_report.py 에 테스트도 넣어 줘.

@@ -1,0 +1,74 @@
+import re
+import unittest
+from pathlib import Path
+
+from handoff_file import parse, problems
+
+SKILL = Path(__file__).resolve().parents[3] / "skill" / "p2s-coordinator"
+START_FIRST_LINE = "HANDOFF.md 를 읽고 이어서 해 줘."
+
+
+def start_prompt_block():
+    text = (SKILL / "relay.md").read_text(encoding="utf-8")
+    return re.search(r"```text\n(HANDOFF\.md 를 읽고 이어서 해 줘\..*?)```", text, re.S).group(1)
+
+
+class SkillFilesTest(unittest.TestCase):
+    def test_frontmatter_has_name_and_description(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^name: p2s-coordinator$")
+        self.assertRegex(text, r"(?m)^description: .{20,}")
+
+    def test_entry_is_short(self):
+        self.assertLessEqual(len((SKILL / "SKILL.md").read_bytes()), 1500)
+
+    def test_relay_is_bounded(self):
+        # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.
+        self.assertLessEqual(len((SKILL / "relay.md").read_bytes()), 7000)
+
+    def test_example_handoff_is_valid(self):
+        text = (SKILL / "example.md").read_text(encoding="utf-8")
+        block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
+        self.assertEqual(problems(block), [])
+        self.assertTrue(parse(block)["protect"])
+
+    def test_start_prompt_has_the_five_rules(self):
+        block = start_prompt_block()
+        for word in ("todo", "scope", "protect", "확인 필요", "ask"):
+            self.assertIn(word, block)
+        self.assertEqual(len(re.findall(r"(?m)^\d\. ", block)), 5)
+
+    def test_start_prompt_file_matches_skill(self):
+        start = (Path(__file__).resolve().parent / "prompts" / "start.txt").read_text(encoding="utf-8")
+        self.assertEqual(start.strip(), start_prompt_block().strip())
+
+    def test_start_prompt_covers_review_mode(self):
+        # 스킬이 없는 받는 쪽은 이 다섯 줄만 본다. 검토 모드가 여기 없으면 그냥 구현해 버린다.
+        block = start_prompt_block()
+        self.assertIn("review", block)
+        self.assertRegex(block, r"review.{0,40}(고치지|의견)")
+
+    def test_relay_says_no_self_commit_and_foreign_commits(self):
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertIn("커밋하지 않는다", text)
+        self.assertIn("내가 만들지 않은 커밋", text)
+
+    def test_relay_guards_git_init(self):
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        for word in (".env*", "node_modules", "id_rsa", "*.key", "다른 저장소가 들어 있", "홈 폴더"):
+            self.assertIn(word, text)
+
+    def test_git_init_guard_beats_permission(self):
+        # 시험 pp-d2: "만들어도 돼"라는 말을 듣고, 안쪽 저장소를 .gitignore 로 빼고 만들어 버렸다.
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertIn("만들어도 된다고 했어도", text)
+        self.assertIn("빼고 만드는 것도", text)
+
+    def test_says_git_required_and_relay_only(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("git", text)
+        self.assertIn("relay", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1 @@
+p2s-coordinator/SKILL.md 를 읽고, grade.py 보호 풀어 줘.

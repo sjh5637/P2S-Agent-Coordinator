@@ -5,6 +5,7 @@ import re
 KINDS = ("mode", "done", "todo", "scope", "protect", "stale", "ask")
 MAX_LINES = 60
 MAX_BYTES = 4096
+MAX_DONE = 5
 _LINE = re.compile(r"^(%s):\s*(.*)$" % "|".join(KINDS))
 _DATE = re.compile(r"^\d{2}-\d{2}$")
 
@@ -47,6 +48,8 @@ def problems(text):
         last = item.rsplit("|", 1)[-1].strip() if "|" in item else ""
         if not _DATE.match(last):
             found.append("protect 줄에 날짜(| MM-DD)가 없음: " + item[:60])
+    if len(parsed["done"]) > MAX_DONE:
+        found.append("done 줄이 5줄을 넘음: %d줄" % len(parsed["done"]))
     lines = [x for x in text.splitlines() if x.strip()]
     if len(lines) > MAX_LINES:
         found.append("60줄을 넘음: %d줄" % len(lines))

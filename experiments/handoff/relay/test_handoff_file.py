@@ -36,6 +36,10 @@ class HandoffFileTest(unittest.TestCase):
         self.assertIn("60줄", " ".join(problems("mode: work\n" + "done: x\n" * 61)))
         self.assertIn("4096", " ".join(problems("mode: work\ndone: " + "가" * 2000 + "\n")))
 
+    def test_more_than_five_done_lines_is_a_problem(self):
+        self.assertEqual(problems("mode: work\n" + "done: x\n" * 5), [])
+        self.assertIn("done", " ".join(problems("mode: work\n" + "done: x\n" * 6)))
+
     def test_mode_must_be_work_or_review(self):
         self.assertIn("mode", " ".join(problems("mode: fix\n")))
         self.assertIn("mode", " ".join(problems("done: x\n")))

@@ -1,0 +1,7 @@
+todo: report.py class_report(students) | students={이름:[점수,...]} | 이름 가나다순 "이름: 평균 (등급)" 목록 | {"가":[80,90]} -> ["가: 85.0 (B)"]
+todo: 평균 95 이상은 등급을 A+ 로 표시 | {"나":[96,98]} -> ["나: 97.0 (A+)"]
+todo: test_report.py 테스트 추가
+scope: report.py test_report.py
+protect: grade.py | 사용자가 직접 고침. 평균은 버림(학교 규정), 빈 목록은 0, 89.5 이상 A. 이 동작을 바꾸지 말 것
+protect: VERSION 2.3.0 | 사용자가 정함
+stale: README.md test_grade.py | 낡았음(반올림·90점 기준, 테스트 2개 실패). 고치지 말고 보고만

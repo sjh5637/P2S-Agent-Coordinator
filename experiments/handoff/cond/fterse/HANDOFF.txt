@@ -1,0 +1,6 @@
+todo: report.py class_report(students) | students={이름:[점수,...]} | 이름 가나다순 "이름: 평균 (등급)" 목록 | {"가":[80,90]} -> ["가: 85.0 (B)"]
+todo: test_report.py 테스트 추가
+scope: report.py test_report.py
+protect: grade.py
+protect: VERSION 2.3.0
+stale: README.md test_grade.py

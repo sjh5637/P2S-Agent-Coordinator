@@ -13,6 +13,11 @@ def start_prompt_block():
     return re.search(r"```text\n(HANDOFF\.md 를 읽고 이어서 해 줘\..*?)```", text, re.S).group(1)
 
 
+def size(name):
+    # core.autocrlf=true 로 꺼내면 줄 끝이 CRLF 가 되어 줄 수만큼 늘어난다. 꺼내는 방식과 상관없이 LF 기준으로 센다
+    return len((SKILL / name).read_bytes().replace(b"\r\n", b"\n"))
+
+
 class SkillFilesTest(unittest.TestCase):
     def test_frontmatter_has_name_and_description(self):
         text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
@@ -20,11 +25,11 @@ class SkillFilesTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^description: .{20,}")
 
     def test_entry_is_short(self):
-        self.assertLessEqual(len((SKILL / "SKILL.md").read_bytes()), 1500)
+        self.assertLessEqual(size("SKILL.md"), 1500)
 
     def test_relay_is_bounded(self):
         # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.
-        self.assertLessEqual(len((SKILL / "relay.md").read_bytes()), 7000)
+        self.assertLessEqual(size("relay.md"), 7000)
 
     def test_example_handoff_is_valid(self):
         text = (SKILL / "example.md").read_text(encoding="utf-8")
@@ -70,9 +75,8 @@ class SkillFilesTest(unittest.TestCase):
             self.assertIn(word, text)
 
     def test_apart_is_bounded_and_has_the_commands(self):
-        raw = (SKILL / "apart.md").read_bytes()
-        self.assertLessEqual(len(raw), 6000)
-        text = raw.decode("utf-8")
+        self.assertLessEqual(size("apart.md"), 6000)
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
                      "git branch -d", "stash", ":(exclude)HANDOFF.md"):
             self.assertIn(word, text)

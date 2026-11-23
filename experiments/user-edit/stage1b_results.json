@@ -1,0 +1,1143 @@
+{
+ "git": "git version 2.54.0.windows.1",
+ "rows": [
+  {
+   "method": "1a 협업·가지전환",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1a 협업·가지전환",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1a 협업·가지전환",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1b 협업·워크트리",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1b 협업·워크트리",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1b 협업·워크트리",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1-naive(시작때 안 봄)",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1-naive(시작때 안 봄)",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "1-naive(시작때 안 봄)",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "2 복사본만 커밋",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S5 수정 없음": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6a 저장만 다시": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6b 줄바꿈만": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S3 /clear 뒤": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "2 복사본만 커밋",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S5 수정 없음": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6a 저장만 다시": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6b 줄바꿈만": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S3 /clear 뒤": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "2 복사본만 커밋",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S5 수정 없음": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6a 저장만 다시": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6b 줄바꿈만": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S3 /clear 뒤": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": null,
+     "note": "원래 폴더에선 장치 없음(기억)"
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3 B2b 글",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3 B2b 글",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3 B2b 글",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": false,
+     "korean_file": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3-naive(시작때 안 봄)",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3-naive(시작때 안 봄)",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "3-naive(시작때 안 봄)",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": []
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": []
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": []
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": []
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": false,
+     "got": [],
+     "korean_out": false
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "4 B2b 스크립트",
+   "shell": "bash",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "4 B2b 스크립트",
+   "shell": "pwsh7",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  },
+  {
+   "method": "4 B2b 스크립트",
+   "shell": "ps51",
+   "cases": {
+    "S1 한 줄 고침→넘김": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S5 수정 없음": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6b 줄바꿈만": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "korean_file": false
+    },
+    "S3 /clear 뒤": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S4 사용자가 고친 파일을 또 고침": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "korean_out": true,
+     "korean_file": true
+    },
+    "S2 나눠 일함→합침": {
+     "ok": true,
+     "x": [
+      "calc.js"
+     ],
+     "y": [],
+     "merged": true,
+     "user_line_in_main": true
+    }
+   }
+  }
+ ],
+ "view": {
+  "1a 협업·가지전환": {
+   "branch": "p2s/a",
+   "branches+": 1,
+   "commits+": 3,
+   "folders+": 0,
+   "user_sees_agent_work_in_own_folder": true
+  },
+  "1b 협업·워크트리": {
+   "branch": "main",
+   "branches+": 1,
+   "commits+": 3,
+   "folders+": 1,
+   "user_sees_agent_work_in_own_folder": false
+  },
+  "1-naive(시작때 안 봄)": {
+   "branch": "p2s/a",
+   "branches+": 1,
+   "commits+": 2,
+   "folders+": 0,
+   "user_sees_agent_work_in_own_folder": true
+  },
+  "2 복사본만 커밋": {
+   "branch": "main",
+   "branches+": 0,
+   "commits+": 0,
+   "folders+": 0
+  },
+  "3 B2b 글": {
+   "branch": "main",
+   "branches+": 0,
+   "commits+": 0,
+   "folders+": 0,
+   "user_sees_agent_work_in_own_folder": true
+  },
+  "3-naive(시작때 안 봄)": {
+   "branch": "main",
+   "branches+": 0,
+   "commits+": 0,
+   "folders+": 0,
+   "user_sees_agent_work_in_own_folder": true
+  },
+  "4 B2b 스크립트": {
+   "branch": "main",
+   "branches+": 0,
+   "commits+": 0,
+   "folders+": 0,
+   "user_sees_agent_work_in_own_folder": true
+  }
+ },
+ "bytes": {}
+}

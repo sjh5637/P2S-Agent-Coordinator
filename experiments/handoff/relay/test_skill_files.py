@@ -32,7 +32,8 @@ class SkillFilesTest(unittest.TestCase):
         # 계산기 시험(2026-11-23)의 약한 곳 네 가지(done 표시, 지킬 부분, 하다 만 일, 부딪힘은 먼저 묻기)로 7500B.
         # 처음부터 다시 만들기(e2e) 결과(내 파일 안의 사용자 수정, 작은 ask)로 8000B.
         # 대화가 끊긴 뒤 넘기기 시험(experiments/clear): 기억이 없으면 먼저 묻기로 8500B.
-        self.assertLessEqual(size("relay.md"), 8500)
+        # 손수정 놓침 시험(experiments/user-edit): git p2s 로 찾기·기록을 넣느라 9200B.
+        self.assertLessEqual(size("relay.md"), 9200)
 
     def test_sender_asks_when_memory_lost(self):
         # /clear 뒤 넘기기 0/4: Claude 2/2 가 앞 세션의 파일 전부를 "파일 전체" 보호해 다음 일을 막았고,
@@ -94,7 +95,7 @@ class SkillFilesTest(unittest.TestCase):
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         self.assertIn("../<저장소 폴더 이름>-<이름>", text)
         block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
-        self.assertRegex(block, r"(?m)^6\. .*못 찾으면.{0,40}멈춘다")
+        self.assertRegex(block, r"(?m)^7\. .*못 찾으면.{0,40}멈춘다")
 
     def test_receiver_records_why_it_stopped(self):
         # e2e e2: 받는 쪽 D 가 사용자 반올림과 부딪힘을 알아채고 멈췄지만 말로만 알렸다. 다음 에이전트는 몰랐다.
@@ -121,7 +122,23 @@ class SkillFilesTest(unittest.TestCase):
         block = start_prompt_block()
         for word in ("todo", "scope", "protect", "확인 필요", "ask"):
             self.assertIn(word, block)
-        self.assertEqual(len(re.findall(r"(?m)^\d\. ", block)), 5)
+        self.assertEqual(len(re.findall(r"(?m)^\d\. ", block)), 6)
+
+    def test_snapshot_rule_finds_first_then_records(self):
+        # experiments/user-edit: 기억으로는 큰 파일 속 한 줄을 못 잡는다(4번 중 4번 놓침). 답을 시작할 때 먼저 찾지 않으면
+        # 사용자 수정이 기록에 묻힌다.
+        block = start_prompt_block()
+        self.assertRegex(block, r"(?m)^6\. 답을 시작할 때 `git p2s find`.*마칠 때 `git p2s record`")
+        self.assertRegex(block, r"(?m)^6\. .*없다고 나오면.*건너뛴다")
+        relay = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertRegex(relay, r"(?m)^1\. .*p2s-snap\.sh'\" s setup")
+        self.assertRegex(relay, r"(?m)^2\. `git p2s find`.*사용자 것이다")
+        self.assertRegex(relay, r"(?m)^7\. .*`git p2s clear`")
+        apart = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertRegex(apart, r"(?m)^5\. .*p2s-snap\.sh'\" s setup")
+        self.assertRegex(apart, r"(?m)^2\. `git -C <복사본> p2s find`")
+        self.assertTrue((SKILL / "p2s-snap.sh").exists())
+        self.assertNotIn(b"\r\n", (SKILL / "p2s-snap.sh").read_bytes())
 
     def test_start_prompt_file_matches_skill(self):
         start = (Path(__file__).resolve().parent / "prompts" / "start.txt").read_text(encoding="utf-8")
@@ -157,7 +174,8 @@ class SkillFilesTest(unittest.TestCase):
     def test_apart_is_bounded_and_has_the_commands(self):
         # 6000B 에서 계산기 시험(2026-11-23) 고침(done 표시, 지킬 부분, 읽지 않기, 합칠 때 지킬 부분 확인)으로 6500B.
         # e2e 결과(복사본 만들기 전 커밋을 묻기, 복사본을 못 찾으면 멈추기, 멈춘 이유를 ask 로)로 7000B.
-        self.assertLessEqual(size("apart.md"), 7000)
+        # 같은 시험: 시작 지시문에 git p2s 규칙(6번)을 넣느라 7500B.
+        self.assertLessEqual(size("apart.md"), 7500)
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
                      "git branch -d", "stash", ":(exclude)HANDOFF.md"):
@@ -181,7 +199,7 @@ class SkillFilesTest(unittest.TestCase):
         block = re.search(r"```text\n(.*?)```", text, re.S).group(1)
         for line in start_prompt_block().strip().splitlines()[1:]:
             self.assertIn(line, block)
-        self.assertRegex(block, r"(?m)^6\. .*폴더 밖의 파일은 읽거나 고치지")
+        self.assertRegex(block, r"(?m)^7\. .*폴더 밖의 파일은 읽거나 고치지")
 
     def test_apart_merge_checks_the_named_part(self):
         # protect 가 "지킬 부분"이 되었으니, 합칠 때도 파일이 바뀐 것만으로 막지 않고 지킬 부분이 바뀌었는지 본다

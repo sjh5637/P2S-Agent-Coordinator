@@ -40,6 +40,25 @@ class SkillFilesTest(unittest.TestCase):
         text = (SKILL / "relay.md").read_text(encoding="utf-8")
         self.assertRegex(text, r"대화가 끊겨.*기억하지 못하면.*HANDOFF.md 를 쓰기 전에 묻고 멈춘다")
 
+    def test_handoff_inside_copy_keeps_scope_and_folder_rule(self):
+        # 나눠 맡기기 시험(experiments/multi) ②③: 복사본 안에서 넘기며 scope 를 다음 일 파일로 좁혀 합치기가 막혔고,
+        # relay 시작 지시문(5줄)을 내 받는 쪽이 폴더 밖에 파일을 만들었다
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"`p2s/`.{0,60}이미 고친 파일.{0,20}scope")
+        self.assertRegex(text, r"`p2s/`.{0,160}apart\.md 의 시작 지시문")
+
+    def test_apart_copies_ignored_skill_and_all_stages(self):
+        # ①⑤: .claude/ 가 git 밖이라 복사본에 스킬이 없어 "넘길게"가 멈췄고, 넣어 준 스킬 때문에 정리를 못 했다
+        # ⑦: 두 단계 일(Claude 다음 OpenCode) 중 첫 단계만 todo 에 적었다
+        text = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"스킬.{0,40}git 밖.{0,60}복사본의 같은 자리")
+        self.assertRegex(text, r"(?m)^10\. .*복사한 스킬")
+        self.assertRegex(text, r"(?m)^4\. .*여러 단계.{0,40}todo")
+
+    def test_receiver_leaves_no_empty_todo(self):
+        # ⑥: 받는 쪽이 일을 다 하고 "todo: (없음)" 을 남겼다
+        self.assertRegex(start_prompt_block(), r"(?m)^1\. .*빈 todo 줄")
+
     def test_receiver_marks_done(self):
         # 계산기 시험: 받는 쪽 8/8 이 일을 끝내고도 todo 를 done 으로 옮기지 않았다(시작 지시문에 그 말이 없었다)
         self.assertRegex(start_prompt_block(), r"(?m)^1\. .*끝낸 todo.*done")

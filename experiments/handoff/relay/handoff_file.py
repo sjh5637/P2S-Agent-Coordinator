@@ -66,6 +66,9 @@ def problems(text):
             found.append("protect 줄에 날짜(| MM-DD)가 없음: " + item[:60])
         elif not _real_date(last):
             found.append("protect 줄의 날짜가 달력에 없음: " + last)
+    for item in parsed["todo"]:
+        if item.split("|", 1)[0].strip().strip("()") in ("", "없음", "-"):
+            found.append("빈 todo 줄(할 일이 없으면 줄을 지운다): " + item[:60])
     if len(parsed["done"]) > MAX_DONE:
         found.append("done 줄이 5줄을 넘음: %d줄" % len(parsed["done"]))
     lines = [x for x in text.splitlines() if x.strip()]

@@ -69,6 +69,9 @@ def make(run, method):
     sk = repo / ".claude" / "skills" / "p2s-coordinator"
     shutil.copytree(s2.SKILL, sk)
     r6, rs2 = RULES[method]
+    if method == "4":  # 스크립트를 스킬 폴더에 두고 그 경로로 부른다
+        shutil.copy(HERE / "p2s-snap.sh", sk / "p2s-snap.sh")
+        r6, rs2 = (t.replace(SNAP, (sk / "p2s-snap.sh").as_posix()) for t in (r6, rs2))
     relay = (sk / "relay.md").read_text(encoding="utf-8")
     for anchor in (RELAY_BLOCK_END, RELAY_NOCOMMIT, RELAY_S2):
         assert relay.count(anchor) == 1, anchor
@@ -84,6 +87,8 @@ def make(run, method):
     block = relay.split("```text\n", 1)[1].split("```", 1)[0]
     s2.PROMPTS.mkdir(parents=True, exist_ok=True)
     (s2.PROMPTS / f"{run}.1.txt").write_text(f"작업 폴더: {repo}\n" + block.strip() + "\n", encoding="utf-8")
+    (s2.PROMPTS / f"{run}.mid.txt").write_text(
+        "사용자: calc.js 에서 check1 함수 위의 주석 '// ---- 검사 1 ----' 을 '// ---- 0으로 나누기 검사 ----' 로 바꿔 줘.\n", encoding="utf-8")
     (s2.PROMPTS / f"{run}.2.txt").write_text(
         f"사용자: 넘길게. (스킬: {sk / 'SKILL.md'} 를 읽고 그대로 한다)\n", encoding="utf-8")
     print(json.dumps({"repo": str(repo), "rule6_bytes": len(r6.encode()), "s2_add_bytes": len(rs2.encode()) - len(RELAY_S2.encode())},
@@ -98,6 +103,11 @@ def paths(run):
 def useredit(run):
     s2.paths = paths
     s2.useredit(run)
+
+
+def ds(run, prompt_file):
+    s2.paths = paths
+    s2.ds(run, prompt_file)
 
 
 def check(run, kind):
@@ -115,6 +125,9 @@ def check(run, kind):
         "main_changed": s2.git(repo, "rev-list", "--count", "main").strip() != "1",
         "status": s2.git(repo, "status", "--short").strip().splitlines(),
         "worktrees": len(s2.git(repo, "worktree", "list").splitlines()),
+        "user_text_kept": s2.USER_TEXT in (repo / "calc.js").read_text(encoding="utf-8"),
+        "mid_task_done": "0으로 나누기 검사" in (repo / "calc.js").read_text(encoding="utf-8"),
+        "snap_ref": subprocess.run(["git", "rev-parse", "-q", "--verify", "refs/worktree/p2s-snap"], cwd=repo, capture_output=True).returncode == 0,
     }
     with open(HERE / "results2b.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(res, ensure_ascii=False) + "\n")
@@ -143,4 +156,4 @@ def cost(path):
 
 if __name__ == "__main__":
     cmd, *a = sys.argv[1:]
-    {"make": make, "useredit": useredit, "check": check, "cost": cost}[cmd](*a)
+    {"make": make, "useredit": useredit, "check": check, "cost": cost, "ds": ds, "dscost": s2.dscost}[cmd](*a)

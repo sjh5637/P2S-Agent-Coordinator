@@ -33,7 +33,8 @@ class SkillFilesTest(unittest.TestCase):
         # 처음부터 다시 만들기(e2e) 결과(내 파일 안의 사용자 수정, 작은 ask)로 8000B.
         # 대화가 끊긴 뒤 넘기기 시험(experiments/clear): 기억이 없으면 먼저 묻기로 8500B.
         # 손수정 놓침 시험(experiments/user-edit): git p2s 로 찾기·기록을 넣느라 9200B.
-        self.assertLessEqual(size("relay.md"), 9200)
+        # 지난 기록(experiments/records): git p2s note·log 를 넣느라 10400B.
+        self.assertLessEqual(size("relay.md"), 10400)
 
     def test_sender_asks_when_memory_lost(self):
         # /clear 뒤 넘기기 0/4: Claude 2/2 가 앞 세션의 파일 전부를 "파일 전체" 보호해 다음 일을 막았고,
@@ -124,6 +125,18 @@ class SkillFilesTest(unittest.TestCase):
             self.assertIn(word, block)
         self.assertEqual(len(re.findall(r"(?m)^\d\. ", block)), 6)
 
+    def test_decisions_are_noted_and_looked_up(self):
+        # experiments/records: 옛 결정을 버리면 0/5 만 지켰다. 요약된 뒤 적으면 결정 2개와 까닭 8개가 사라졌고,
+        # 까닭을 지어냈다(말한 것만 적게 하니 0). 에이전트가 done 을 줄이다 옛 줄을 지웠다(45번 중 6번).
+        relay = (SKILL / "relay.md").read_text(encoding="utf-8")
+        apart = (SKILL / "apart.md").read_text(encoding="utf-8")
+        for block in (start_prompt_block(), apart):
+            self.assertRegex(block, r"(?m)^6\. .*`git p2s log .*그 답에서 바로 `git p2s note .*까닭은 사용자가 말했을 때만")
+            self.assertRegex(block, r"(?m)^1\. .*맨 아래에 더하기만")
+        self.assertRegex(relay, r"(?m)^3\. .*`git p2s note")
+        self.assertRegex(relay, r"(?m)^9\. .*새로 적은 결정을 알리고")
+        self.assertIn("지난 결정 보여 줘", relay)
+
     def test_snapshot_rule_finds_first_then_records(self):
         # experiments/user-edit: 기억으로는 큰 파일 속 한 줄을 못 잡는다(4번 중 4번 놓침). 답을 시작할 때 먼저 찾지 않으면
         # 사용자 수정이 기록에 묻힌다.
@@ -175,7 +188,8 @@ class SkillFilesTest(unittest.TestCase):
         # 6000B 에서 계산기 시험(2026-11-23) 고침(done 표시, 지킬 부분, 읽지 않기, 합칠 때 지킬 부분 확인)으로 6500B.
         # e2e 결과(복사본 만들기 전 커밋을 묻기, 복사본을 못 찾으면 멈추기, 멈춘 이유를 ask 로)로 7000B.
         # 같은 시험: 시작 지시문에 git p2s 규칙(6번)을 넣느라 7500B.
-        self.assertLessEqual(size("apart.md"), 7500)
+        # 지난 기록(experiments/records): 8000B.
+        self.assertLessEqual(size("apart.md"), 8000)
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
                      "git branch -d", "stash", ":(exclude)HANDOFF.md"):

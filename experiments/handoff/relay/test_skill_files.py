@@ -31,7 +31,14 @@ class SkillFilesTest(unittest.TestCase):
         # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.
         # 계산기 시험(2026-11-23)의 약한 곳 네 가지(done 표시, 지킬 부분, 하다 만 일, 부딪힘은 먼저 묻기)로 7500B.
         # 처음부터 다시 만들기(e2e) 결과(내 파일 안의 사용자 수정, 작은 ask)로 8000B.
-        self.assertLessEqual(size("relay.md"), 8000)
+        # 대화가 끊긴 뒤 넘기기 시험(experiments/clear): 기억이 없으면 먼저 묻기로 8500B.
+        self.assertLessEqual(size("relay.md"), 8500)
+
+    def test_sender_asks_when_memory_lost(self):
+        # /clear 뒤 넘기기 0/4: Claude 2/2 가 앞 세션의 파일 전부를 "파일 전체" 보호해 다음 일을 막았고,
+        # DeepSeek 1/2 는 사용자가 바꾼 색을 놓쳤다
+        text = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertRegex(text, r"대화가 끊겨.*기억하지 못하면.*HANDOFF.md 를 쓰기 전에 묻고 멈춘다")
 
     def test_receiver_marks_done(self):
         # 계산기 시험: 받는 쪽 8/8 이 일을 끝내고도 todo 를 done 으로 옮기지 않았다(시작 지시문에 그 말이 없었다)

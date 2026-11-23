@@ -45,7 +45,7 @@ class SkillFilesTest(unittest.TestCase):
         # relay 시작 지시문(5줄)을 내 받는 쪽이 폴더 밖에 파일을 만들었다
         text = (SKILL / "relay.md").read_text(encoding="utf-8")
         self.assertRegex(text, r"`p2s/`.{0,60}이미 고친 파일.{0,20}scope")
-        self.assertRegex(text, r"`p2s/`.{0,160}apart\.md 의 시작 지시문")
+        self.assertRegex(text, r"`p2s/`.{0,160}apart\.md 를 읽고 그 시작 지시문")
 
     def test_apart_copies_ignored_skill_and_all_stages(self):
         # ①⑤: .claude/ 가 git 밖이라 복사본에 스킬이 없어 "넘길게"가 멈췄고, 넣어 준 스킬 때문에 정리를 못 했다

@@ -11,6 +11,10 @@ if [ "$1" = setup ]; then
   d=$(git rev-parse --git-common-dir)
   if [ ! "$0" -ef "$d/p2s-snap.sh" ]; then cp "$0" "$d/p2s-snap.sh"; fi
   git config alias.p2s '!sh "$(git rev-parse --git-common-dir)/p2s-snap.sh"'
+  # 프로젝트에 설치한 이 스킬이 커밋에 섞이지 않게 한다(이 컴퓨터의 .git 에만 적는다)
+  x='**/skills/p2s-coordinator'
+  mkdir -p "$d/info"
+  if ! grep -qxF "$x" "$d/info/exclude" 2>/dev/null; then printf '\n%s\n' "$x" >> "$d/info/exclude"; fi
   echo "git p2s 준비됨"
   exit 0
 fi
@@ -24,20 +28,25 @@ case "$1" in
   find|record) ;;
   *) echo "usage: p2s-snap setup|find|record|clear" >&2; exit 2 ;;
 esac
+# 지난 기록과 견주기. HANDOFF.md 와 이 스킬(설치·갱신된 것)은 사용자 수정으로 보지 않는다
+changed() {
+  git diff-tree -r -p refs/worktree/p2s-snap "$t" -- . ':(exclude)HANDOFF.md' \
+    ':(exclude,glob)**/skills/p2s-coordinator/**' ':(exclude)skills-lock.json'
+}
 git add -A 2>/dev/null
 t=$(git write-tree)
 have=0
 if git rev-parse -q --verify refs/worktree/p2s-snap >/dev/null; then have=1; fi
 if [ "$1" = find ]; then
   if [ $have = 1 ]; then
-    git diff-tree -r -p refs/worktree/p2s-snap "$t" -- . ':(exclude)HANDOFF.md' >> "$u"
+    changed >> "$u"
   fi
   if [ -s "$u" ]; then echo "== 사용자가 고친 것 =="; cat "$u"; else echo "사용자가 고친 것 없음"; fi
   if [ -s "$q" ]; then echo "== 확인 안 된 변경(find 를 건너뛴 답에서 바뀐 것). 내가 한 것이 아니면 사용자 것 =="; cat "$q"; fi
   : > "$m"
 else
   if [ $have = 1 ] && [ ! -f "$m" ]; then
-    d=$(git diff-tree -r -p refs/worktree/p2s-snap "$t" -- . ':(exclude)HANDOFF.md')
+    d=$(changed)
     if [ -n "$d" ]; then
       printf '%s\n' "$d" >> "$q"
       echo "!! 이번 답을 시작할 때 find 를 하지 않았다. 지난 기록 뒤 바뀐 것은 아래와 같다. 이 중 내가 이번 답에서 고치지 않은 것은 사용자가 고친 것이다:"

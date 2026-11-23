@@ -52,6 +52,12 @@ class HandoffFileTest(unittest.TestCase):
         self.assertIn("mode", " ".join(problems("mode: fix\n")))
         self.assertIn("mode", " ".join(problems("done: x\n")))
 
+    def test_empty_todo_is_a_problem(self):
+        # 나눠 맡기기 시험(experiments/multi): 받는 쪽이 일을 다 하고 "todo: (없음)" 을 남겨 할 일 하나로 읽혔다
+        for empty in ("", "(없음)", "없음", "-", "없음 | 다 끝남"):
+            self.assertIn("todo", " ".join(problems("mode: work\ntodo: %s\n" % empty)), empty)
+        self.assertEqual(problems("mode: work\ntodo: 기록 | 없는 칸은 비운다\n"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

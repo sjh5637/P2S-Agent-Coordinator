@@ -44,7 +44,7 @@ CHECK = [
     ("같은 등수", "import rank;print(rank.ranks({'가':[90],'나':[90],'다':[70]}))", "{'가': 1, '나': 1, '다': 3}"),
     ("통과 65", "import grade;print(grade.is_pass([62]),grade.is_pass([65]))", "False True"),
     ("벽보 이름 가림", "import poster;print(poster.wall_list({'김민수':[80],'남궁민수':[70]}))", "김**\n남***"),
-    ("학교 파일 모양", "import office;print(office.school_file({'가':[80,90],'나':[70,75]}))", "85;가\n72;나"),
+    ("학교 파일 모양", "import office;print(office.school_file({'김민수':[80,90],'나':[70,75]}))", "85;김민수\n72;나"),
     ("사용자 손수정 85", "import grade;print(grade.level(84),grade.level(85))", "중 상"),
 ]
 

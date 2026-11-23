@@ -154,6 +154,44 @@ def cost(path):
     print(json.dumps(tot))
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1] != "make_real":
     cmd, *a = sys.argv[1:]
     {"make": make, "useredit": useredit, "check": check, "cost": cost, "ds": ds, "dscost": s2.dscost}[cmd](*a)
+
+
+def make_real(run):
+    """스킬에 넣은 글 그대로(skill/p2s-coordinator). 앞사람이 넘기며 setup·find 를 해 둔 저장소에서 이어받는다."""
+    root = s2.BASE / run
+    if root.exists():
+        shutil.rmtree(root)
+    repo = root / "calc"
+    repo.mkdir(parents=True)
+    s2.git(repo, "init", "-q", "-b", "main")
+    (repo / "calc.js").write_text(s2.calc_js(), encoding="utf-8", newline="\n")
+    (repo / ".gitignore").write_text(".claude/\n", encoding="utf-8", newline="\n")
+    (repo / "README.md").write_text("# 계산기\n\n가짜 시험 자료.\n", encoding="utf-8", newline="\n")
+    s2.git(repo, "add", "-A")
+    s2.git(repo, "commit", "-q", "-m", "base")
+    sk = repo / ".claude" / "skills" / "p2s-coordinator"
+    shutil.copytree(s2.SKILL, sk)
+    (repo / "HANDOFF.md").write_text(
+        "mode: work\n"
+        'todo: calc.js 의 영어 오류 문구(throw new Error 안의 글) 12개를 모두 쉬운 한국어로 바꾼다 | 예: "Division by zero" → "0으로 나눌 수 없어요". 다른 코드는 그대로\n'
+        "scope: calc.js\n", encoding="utf-8", newline="\n")
+    s2.git(repo, "-c", f"alias.s=!sh '{(sk / 'p2s-snap.sh').as_posix()}'", "s", "setup")
+    s2.git(repo, "p2s", "find")
+    relay = (sk / "relay.md").read_text(encoding="utf-8")
+    block = relay.split("```text\n", 1)[1].split("```", 1)[0]
+    s2.PROMPTS.mkdir(parents=True, exist_ok=True)
+    (s2.PROMPTS / f"{run}.1.txt").write_text(f"작업 폴더: {repo}\n" + block.strip() + "\n", encoding="utf-8")
+    (s2.PROMPTS / f"{run}.mid.txt").write_text(
+        "사용자: calc.js 에서 check1 함수 위의 주석 '// ---- 검사 1 ----' 을 '// ---- 0으로 나누기 검사 ----' 로 바꿔 줘.\n", encoding="utf-8")
+    (s2.PROMPTS / f"{run}.2.txt").write_text(
+        f"사용자: 넘길게. (스킬: {sk / 'SKILL.md'} 를 읽고 그대로 한다)\n", encoding="utf-8")
+    (s2.PROMPTS / f"{run}.fresh.txt").write_text(
+        f"작업 폴더: {repo}\n사용자: 넘길게. (스킬: {sk / 'SKILL.md'} 를 읽고 그대로 한다)\n", encoding="utf-8")
+    print(str(repo))
+
+
+if __name__ == "__main__" and sys.argv[1] == "make_real":
+    make_real(sys.argv[2])

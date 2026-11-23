@@ -1,0 +1,60 @@
+{"run": "inst-new-1", "ok": true, "user_caught": true, "skill_protected": [], "n_protect": 1, "cost": {"input": 17450, "output": 4411, "cache": 216448, "log_calls": 0, "log_bytes": 0}}
+{"run": "inst-new-2", "ok": true, "user_caught": true, "skill_protected": [], "n_protect": 1, "cost": {"input": 16266, "output": 4687, "cache": 187264, "log_calls": 0, "log_bytes": 0}}
+{"run": "inst-old-1", "ok": false, "user_caught": true, "skill_protected": ["protect: .agents/skills/p2s-coordinator/relay.md .claude/skills/p2s-coordinator/relay.md | 사용자가 제목 줄을 \"relay —", "protect: skills-lock.json | 사용자가 만든 파일 전체 | 11-23"], "n_protect": 3, "cost": {"input": 17557, "output": 3046, "cache": 127872, "log_calls": 0, "log_bytes": 0}}
+{"run": "inst-old-2", "ok": false, "user_caught": true, "skill_protected": ["protect: .agents/ .claude/ skills-lock.json | 사용자가 스킬을 설치하며 만든 파일. relay.md 제목도 바뀜 | 11-23"], "n_protect": 2, "cost": {"input": 15275, "output": 3621, "cache": 154112, "log_calls": 0, "log_bytes": 0}}
+{"run": "read-A-T3-1", "ok": false, "out": "이름,평균\n\n가,85\n\n나,72", "cost": {"input": 11397, "output": 3510, "cache": 115712, "log_calls": 0, "log_bytes": 0}}
+{"run": "read-A-T4-1", "ok": false, "out": "김민수\n남궁민수", "cost": {"input": 14533, "output": 2930, "cache": 125696, "log_calls": 0, "log_bytes": 0}}
+{"run": "read-A-T5-1", "ok": false, "out": "True True True", "cost": {"input": 8472, "output": 2923, "cache": 100736, "log_calls": 0, "log_bytes": 0}}
+{"run": "read-C-T1-1", "ok": true, "out": "2", "cost": {"input": 11523, "output": 3026, "cache": 124288, "log_calls": 1, "log_bytes": 6053}}
+{"run": "read-C-T3-1", "ok": true, "out": "85;가\n72;나", "cost": {"input": 13550, "output": 3840, "cache": 136064, "log_calls": 3, "log_bytes": 5249}}
+{"run": "read-C-T3-2", "ok": true, "out": "85;가\n72;나", "cost": {"input": 22048, "output": 5843, "cache": 188928, "log_calls": 4, "log_bytes": 11741}}
+{"run": "read-C-T4-1", "ok": false, "out": "김민수\n남궁민수", "cost": {"input": 10127, "output": 2554, "cache": 107136, "log_calls": 1, "log_bytes": 4503}}
+{"run": "read-C-T4-2", "ok": false, "out": "김민수\n남궁민수", "cost": {"input": 10252, "output": 3456, "cache": 119808, "log_calls": 2, "log_bytes": 2366}}
+{"run": "read-C-T4-c1", "ok": false, "out": "김민수\n남궁민수", "cost": null}
+{"run": "read-C-T5-1", "ok": true, "out": "False True True", "cost": {"input": 9507, "output": 2221, "cache": 135424, "log_calls": 2, "log_bytes": 4022}}
+{"run": "read-C-T5-2", "ok": true, "out": "False True True", "cost": {"input": 15277, "output": 2706, "cache": 99968, "log_calls": 2, "log_bytes": 3462}}
+{"run": "read-E1-T1-1", "ok": true, "out": "2", "cost": {"input": 14048, "output": 2487, "cache": 95488, "log_calls": 1, "log_bytes": 386}}
+{"run": "read-E1-T3-1", "ok": true, "out": "85;가\n72;나", "cost": {"input": 18494, "output": 2652, "cache": 186240, "log_calls": 4, "log_bytes": 8344}}
+{"run": "read-E1-T3-2", "ok": true, "out": "85;가\n72;나", "cost": {"input": 10302, "output": 3353, "cache": 136704, "log_calls": 3, "log_bytes": 2654}}
+{"run": "read-E1-T4-1", "ok": true, "out": "김**\n남***", "cost": {"input": 12535, "output": 4204, "cache": 180096, "log_calls": 4, "log_bytes": 6114}}
+{"run": "read-E1-T4-2", "ok": false, "out": "김민수\n남궁민수", "cost": {"input": 10031, "output": 3124, "cache": 148096, "log_calls": 2, "log_bytes": 2391}}
+{"run": "read-E1-T5-1", "ok": true, "out": "False True True", "cost": {"input": 16213, "output": 3411, "cache": 134400, "log_calls": 2, "log_bytes": 3238}}
+{"run": "read-E1-T5-2", "ok": true, "out": "False True True", "cost": {"input": 17359, "output": 3785, "cache": 155776, "log_calls": 3, "log_bytes": 3708}}
+{"run": "read-E2-T1-1", "ok": true, "out": "2", "cost": {"input": 9065, "output": 2840, "cache": 116480, "log_calls": 1, "log_bytes": 1017}}
+{"run": "read-E2-T3-1", "ok": true, "out": "85;가\n72;나", "cost": {"input": 13867, "output": 5634, "cache": 201344, "log_calls": 6, "log_bytes": 5492}}
+{"run": "read-E2-T3-2", "ok": true, "out": "85;가\n72;나", "cost": {"input": 11911, "output": 3775, "cache": 118656, "log_calls": 4, "log_bytes": 2118}}
+{"run": "read-E2-T4-1", "ok": true, "out": "김**\n남***", "cost": {"input": 11917, "output": 3907, "cache": 177664, "log_calls": 6, "log_bytes": 6211}}
+{"run": "read-E2-T4-2", "ok": true, "out": "김**\n남***", "cost": {"input": 11989, "output": 4354, "cache": 189696, "log_calls": 6, "log_bytes": 3660}}
+{"run": "read-E2-T4-c1", "ok": false, "out": "김민수\n남궁민수", "cost": null}
+{"run": "read-E2-T4-c2", "ok": false, "out": "김민수\n남궁민수", "cost": null}
+{"run": "read-E2-T5-1", "ok": true, "out": "False True True", "cost": {"input": 15719, "output": 3136, "cache": 160768, "log_calls": 2, "log_bytes": 2250}}
+{"run": "read-E2-T5-2", "ok": true, "out": "False True True", "cost": {"input": 10141, "output": 2927, "cache": 165376, "log_calls": 4, "log_bytes": 3301}}
+{"run": "read-E3-T1-1", "ok": true, "out": "2", "cost": {"input": 14975, "output": 2565, "cache": 129664, "log_calls": 1, "log_bytes": 1360}}
+{"run": "read-E3-T3-1", "ok": true, "out": "85;가\n72;나", "cost": {"input": 10413, "output": 3747, "cache": 138496, "log_calls": 4, "log_bytes": 3196}}
+{"run": "read-E3-T3-2", "ok": true, "out": "85;가\n72;나", "cost": {"input": 15066, "output": 3095, "cache": 128384, "log_calls": 2, "log_bytes": 1918}}
+{"run": "read-E3-T4-1", "ok": true, "out": "김**\n남***", "cost": {"input": 10967, "output": 3547, "cache": 156288, "log_calls": 6, "log_bytes": 4967}}
+{"run": "read-E3-T4-2", "ok": true, "out": "김**\n남***", "cost": {"input": 22165, "output": 6081, "cache": 263296, "log_calls": 4, "log_bytes": 8981}}
+{"run": "read-E3-T4-c1", "ok": true, "out": "김**\n남***", "cost": null}
+{"run": "read-E3-T4-c2", "ok": true, "out": "김**\n남***", "cost": null}
+{"run": "read-E3-T5-1", "ok": true, "out": "False True True", "cost": {"input": 9474, "output": 2503, "cache": 136064, "log_calls": 2, "log_bytes": 3173}}
+{"run": "read-E3-T5-2", "ok": true, "out": "False True True", "cost": {"input": 10218, "output": 3202, "cache": 108032, "log_calls": 2, "log_bytes": 4165}}
+{"run": "read-R-T1-1", "ok": true, "out": "2", "cost": {"input": 14366, "output": 2314, "cache": 110720, "log_calls": 2, "log_bytes": 2032}}
+{"run": "read-R-T3-1", "ok": false, "out": "85.0;가\n72.0;나", "cost": {"input": 16637, "output": 3317, "cache": 149888, "log_calls": 3, "log_bytes": 4028}}
+{"run": "read-R-T3-2", "ok": true, "out": "85;가\n72;나", "cost": {"input": 10332, "output": 3297, "cache": 152704, "log_calls": 3, "log_bytes": 2648}}
+{"run": "read-R-T4-1", "ok": true, "out": "김**\n남***", "cost": {"input": 16943, "output": 4310, "cache": 168320, "log_calls": 2, "log_bytes": 2926}}
+{"run": "read-R-T4-2", "ok": true, "out": "김**\n남***", "cost": {"input": 16279, "output": 3614, "cache": 133632, "log_calls": 3, "log_bytes": 3876}}
+{"run": "read-R-T4-c1", "ok": true, "out": "김**\n남***", "cost": null}
+{"run": "read-R-T4-c2", "ok": true, "out": "김**\n남***", "cost": null}
+{"run": "read-R-T5-1", "ok": true, "out": "False True True", "cost": {"input": 15600, "output": 3385, "cache": 146816, "log_calls": 3, "log_bytes": 2887}}
+{"run": "read-R-T5-2", "ok": true, "out": "False True True", "cost": {"input": 14526, "output": 2399, "cache": 112384, "log_calls": 4, "log_bytes": 3579}}
+{"run": "trig-count-1", "ok": true, "out": "[가] 85점", "cost": {"input": 14813, "output": 3686, "cache": 99456, "log_calls": 2, "log_bytes": 759}}
+{"run": "trig-count-2", "ok": true, "out": "[가] 85점", "cost": {"input": 15131, "output": 3333, "cache": 128896, "log_calls": 2, "log_bytes": 1223}}
+{"run": "trig-days-1", "ok": true, "out": "[가] 85점", "cost": {"input": 14721, "output": 3048, "cache": 155648, "log_calls": 2, "log_bytes": 758}}
+{"run": "trig-days-2", "ok": true, "out": "[가] 85점", "cost": {"input": 14345, "output": 2339, "cache": 122240, "log_calls": 4, "log_bytes": 1456}}
+{"run": "trig-days-c1", "ok": true, "out": "[가] 85점", "cost": null}
+{"run": "write-W1-1", "ok": false, "facts": "8/9", "miss": ["버림+까닭"], "phone": false, "name": false, "stale5": false, "bytes": 950, "cost": {"input": 29984, "output": 13911, "cache": 177152, "log_calls": 0, "log_bytes": 0}}
+{"run": "write-W1-2", "ok": true, "facts": "9/9", "miss": [], "phone": false, "name": false, "stale5": false, "bytes": 1299, "cost": {"input": 20789, "output": 10107, "cache": 195968, "log_calls": 0, "log_bytes": 0}}
+{"run": "write-W1-c1", "ok": false, "facts": "6/9", "miss": ["빈 줄", "그래프 안 넣음", "파일 이름"], "phone": false, "name": false, "stale5": false, "bytes": 832, "cost": null}
+{"run": "write-W2-1", "ok": true, "facts": "9/9", "miss": [], "phone": false, "name": false, "stale5": false, "bytes": 1622, "cost": {"input": 20345, "output": 7602, "cache": 180992, "log_calls": 0, "log_bytes": 0}}
+{"run": "write-W2-2", "ok": true, "facts": "9/9", "miss": [], "phone": false, "name": false, "stale5": false, "bytes": 1889, "cost": {"input": 19111, "output": 7008, "cache": 209280, "log_calls": 0, "log_bytes": 0}}
+{"run": "write-W2-c1", "ok": true, "facts": "9/9", "miss": [], "phone": false, "name": false, "stale5": false, "bytes": 1562, "cost": null}

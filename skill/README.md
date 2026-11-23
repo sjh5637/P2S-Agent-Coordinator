@@ -21,15 +21,22 @@
 - 폴더가 클라우드 동기화 폴더(구글 드라이브, 원드라이브 등)면 만든 저장소(`.git`)도 같이 올라간다. 그때는 알려 준다.
 - 에이전트는 스스로 커밋하지 않는다(저장소를 처음 만들 때의 첫 기록 한 번만 예외). 커밋은 사용자가 한다.
 
-## 놓는 곳
+## 설치 (프로젝트마다)
 
-`p2s-coordinator` 폴더를 통째로 복사한다.
+프로젝트 맨 위 폴더에서 실행한다. Git 과 Node.js 가 필요하다.
 
-| 에이전트 | 위치 | 확인 |
-|---|---|---|
-| Claude Code | 프로젝트의 `.claude/skills/p2s-coordinator/` | 아래 "시험한 것" 참고 |
-| Codex | 프로젝트의 `.agents/skills/p2s-coordinator/` | 시험하지 않음 |
-| 그 밖(opencode 등) | 프로젝트 안 아무 곳. 말할 때 "p2s-coordinator/SKILL.md 를 읽고 …" 라고 한다 | opencode 에서 시험함 |
+```text
+npx -y skills add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
+```
+
+- `-s p2s-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
+- 파일은 `.agents/skills/p2s-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
+- 설치 뒤 에이전트를 껐다 켠다. 갱신은 같은 명령을 다시 실행한다.
+- 지우기: `npx -y skills remove p2s-coordinator -y`
+- 모든 프로젝트에서 쓰려면 끝에 `-g` 를 붙인다. 흔한 말("이어서 해", "합쳐 줘")에 다른 프로젝트에서도 반응할 수 있어 기본으로 권하지 않는다.
+- Node.js 를 못 쓰면 `p2s-coordinator` 폴더를 `.agents/skills/` 와 `.claude/skills/` 두 곳에 통째로 복사한다.
+
+처음 "넘길게"나 "따로 시킬게"를 할 때 이 컴퓨터의 `.git/info/exclude` 에 `**/skills/p2s-coordinator` 한 줄을 더한다. 설치한 스킬이 커밋에 섞이지 않게 하려는 것이다. `skills-lock.json` 은 다른 스킬도 적히는 파일이라 건드리지 않는다.
 
 받는 쪽 에이전트에는 스킬이 없어도 된다. 넘길 때 나오는 시작 지시문에 규칙이 들어 있다("검토만 해 달라"도 들어 있다).
 다만 스킬이 없는 받는 쪽은 일을 끝낸 뒤 `HANDOFF.md` 를 고쳐 두지 않는다(끝낸 일이 `todo:` 에 그대로 남는다). 계속 주고받을 거면 양쪽에 다 놓는 편이 낫다.

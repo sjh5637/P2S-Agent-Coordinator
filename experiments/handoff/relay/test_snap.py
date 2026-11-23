@@ -82,6 +82,39 @@ class SnapTest(unittest.TestCase):
         self.assertIn("+복사본", git(self.repo, "-C", str(copy), "p2s", "find"))
         self.assertIn("사용자가 고친 것 없음", git(self.repo, "p2s", "find"))
 
+    def test_project_install_is_not_a_user_edit(self):
+        git(self.repo, "p2s", "record")
+        for top in (".agents", ".claude"):
+            d = self.repo / top / "skills" / "p2s-coordinator"
+            d.mkdir(parents=True)
+            (d / "relay.md").write_text("x\n", encoding="utf-8")
+        self.write("skills-lock.json", "{}\n")
+        self.assertIn("사용자가 고친 것 없음", git(self.repo, "p2s", "find"))
+        git(self.repo, "p2s", "record")
+        self.write("skills-lock.json", "{ }\n")
+        self.write(".agents/skills/p2s-coordinator/relay.md", "갱신\n")
+        self.write("a.txt", "one\ntwo\n사용자\n")
+        out = git(self.repo, "p2s", "find")
+        self.assertIn("+사용자", out)
+        self.assertNotIn("갱신", out)
+        self.assertNotIn("skills-lock", out)
+
+    def test_setup_keeps_installed_skill_out_of_commits(self):
+        d = self.repo / ".agents" / "skills" / "p2s-coordinator"
+        d.mkdir(parents=True)
+        (d / "relay.md").write_text("x\n", encoding="utf-8")
+        other = self.repo / ".agents" / "skills" / "other"
+        other.mkdir()
+        (other / "SKILL.md").write_text("x\n", encoding="utf-8")
+        git(self.repo, "p2s", "setup")
+        self.assertEqual(git(self.repo, "status", "--short", "-uall").strip(), "?? .agents/skills/other/SKILL.md")
+        lines = (self.repo / ".git" / "info" / "exclude").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(lines.count("**/skills/p2s-coordinator"), 1)
+        copy = self.root / "repo-x"
+        git(self.repo, "worktree", "add", "-q", "-b", "p2s/x", str(copy), "HEAD")
+        shutil.copytree(d, copy / ".agents" / "skills" / "p2s-coordinator")
+        self.assertEqual(git(copy, "status", "--short").strip(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

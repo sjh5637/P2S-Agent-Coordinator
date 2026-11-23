@@ -149,3 +149,23 @@ DeepSeek 21번(입력 392k, 캐시 읽기 2.84M, 출력 89k), Claude Sonnet 서�
 - 비용: DeepSeek v1 입력 750k·캐시 9.95M·출력 274k, v2 647k·10.1M·241k. Claude 3개(턴 4번) 캐시 쓰기 129k·읽기 1.19M·출력 11k. 실제 저장소 경로 0번.
 
 모르는 것: Codex, 실제 프로젝트, 결정 20개가 넘는 이어 넘기기(찾기만은 200개로 시험), apart 로 나눠 일할 때(코드 시험만), 기록이 틀렸을 때 사용자가 고치는 흐름.
+
+# 다섯 번째 시험: Codex (2026-11-23, 가지 p2s/codex, 사용자 허락)
+
+Codex CLI 0.170.0(gpt-6.1-sol, 기본 workspace-write 샌드박스). 가짜 자료, 실제 저장소 경로 0번.
+
+- **찾은 문제**: `.git` 에 기록하던 때, DeepSeek 가 세션 3까지 한 상태를 이어받은 Codex 에서 `git p2s find`·`record` 가 `.git/p2s-handoff: Permission denied` 로 실패. Codex 가 `.git` 에 쓰기 금지(DENY ACE)를 건다. main 의 find·record 도 `.git` 에 쓰므로 같은 까닭으로 막힌다. 푸는 설정은 쓰지 않았다.
+- **고침**: 기록을 프로젝트의 `.p2s/`(안의 `.gitignore` 가 `*`)로 옮김. 파일 내용은 `.p2s/objects` 에 쓰고 `.git/objects` 는 읽기만(`GIT_OBJECT_DIRECTORY`·`GIT_ALTERNATE_OBJECT_DIRECTORIES`), 색인·기준도 `.p2s/`. 복사본의 결정은 합칠 때 `git p2s take`. setup 만 `.git` 에 쓰고, 막히면 alias 없이 부르는 법을 알려 준다.
+- **샌드박스 안팎 확인(토큰 0, `codex sandbox`)**: setup 막힘 안내, alias 없이 record·note, 밖에서 setup 한 뒤 안에서 find·log·record·clear, 안팎이 같은 기록을 이어 씀.
+
+| 실행 | 점수 | 놓친 것 |
+|---|---|---|
+| new-1, new-2 (DeepSeek 여섯 세션) | 4/6, 6/6 | new-1: 벽보는 가렸지만 글이 아니라 목록으로 돌려줌, 학교 파일에 이름까지 가림 |
+| new-1x (DeepSeek 1~3 → Codex 4~6) | 5/6 | DeepSeek 가 세션 3 에서 파일 이름을 가린 것을 그대로 불러 씀 |
+
+Codex: 결정 3개를 그 답에서 말 그대로 적음, 손수정 85 를 protect 에 넣음, 벽보 이름 가림·같은 등수·통과 65 지킴, 80/85 어긋남을 알림. 할 일("한 줄에 한 명씩")을 결정으로 한 번 적음. 이미 답이 있는 ask 하나가 남아 세션마다 옮겨짐(DeepSeek 세션 3 이 적은 것).
+new-2 는 기록 파일을 직접 연 명령 3번(`.p2s/` 가 보이기 때문).
+비용: Codex 턴 6번 입력 145만(그 가운데 캐시 129만)·출력 1만(이어하기 값이 누적이면 실제는 이보다 적음). DeepSeek 여섯 세션 둘 평균 입력 127k·캐시 1.91M·출력 45k.
+단위 시험 relay 92 + parallel 28.
+
+모르는 것: Codex 가 맨 처음 넘기는 흐름(실제 에이전트로), 샌드박스가 전역 gitignore 를 못 읽어 생길 수 있는 차이, 실제 프로젝트, 큰 저장소에서 `.p2s/objects` 크기.

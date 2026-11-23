@@ -94,7 +94,7 @@
 ## 다음에 할 일 (차례대로)
 
 1. ④ 1단계(코드만)는 끝남(`experiments/user-edit/RESULTS.md`: B2b 임시 색인 스냅샷 8/8, '답을 시작할 때 찾기'가 필요). 2단계(에이전트 재현)도 끝남: B2b·A 각 Claude 2/2·DeepSeek 2/2, 수정 없을 때 잘못 잡음 0, C·E 는 놓침. 실제 비용 Claude 약 1.01M(턴마다 대화 크기 합), DeepSeek 입력 212k·캐시 3.21M. 사용자와 2차 실험(`experiments/user-edit/PLAN2.md`: git 협업 / 복사본만 커밋 / B2b 글 / B2b 스크립트)을 정함. 1단계(코드만)와 실제 에이전트 시험을 거쳐 방식 4(스크립트 `p2s-snap.sh`, `git p2s find/record/clear`)로 정함(사용자 결정 11-23): git 협업(1a)은 같은 상황에서 놓쳤고 사용자 폴더 가지를 바꿔 둠, 방식 4는 '기록할 때 다음 답은 find 부터라고 알려 주기'를 넣은 뒤 Claude 3/3·DeepSeek 1/1. 가지 `p2s/snap` 에 스킬 반영·확인을 끝내고 main 에 합침(사용자 결정 11-23). 스킬 복사본 두 곳(`.claude/skills/`, `p2s-calc-trial`)도 `p2s-snap.sh` 까지 맞춤. 앞서 적은 'Claude 약 1.01M'은 마지막 대화 크기만 더한 값이라 작다. 실제로는 캐시 읽기 4.37M·쓰기 366k·출력 40k.
-2. 지난 기록 관리: 시험 세 번 끝(`experiments/records/RESULTS.md`). 사용자 결정 11-23: 결정과 까닭만 저장, 5줄 넘으면 옮김. 가지 `p2s/records` 에 만들고 여섯 세션 시험까지 끝냄(새 스킬 6/6·6/6·5/6, 지금 스킬 4/6·4/6). main 에 합칠지는 사용자가 정한다. 프로젝트 설치(`npx skills`, `-g` 없이)는 `p2s/project-install` 로 main 에 합침. 시험 때 주의: `opencode run` 은 cwd 가 아니라 `PWD` 를 따라간다(첫 시험이 실제 저장소에서 돌았다).
+2. 지난 기록 관리: 시험 세 번 끝(`experiments/records/RESULTS.md`). 사용자 결정 11-23: 결정과 까닭만 저장, 5줄 넘으면 옮김. `p2s/records`·`p2s/codex` 로 만들고 여섯 세션 시험과 Codex 이어받기까지 끝내 main 에 합침(11-23). 기록은 `.p2s/` 에 둔다(Codex 가 `.git` 쓰기를 막음). 프로젝트 설치(`npx skills`, `-g` 없이)는 `p2s/project-install` 로 main 에 합침. 시험 때 주의: `opencode run` 은 cwd 가 아니라 `PWD` 를 따라간다(첫 시험이 실제 저장소에서 돌았다).
 3. 실제 프로젝트에 써 보기(설치물 `node_modules`·`.venv` 가 있는 것).
 4. (작음) DeepSeek 를 대화형으로 쓸 때 멈춰 묻는지, 끊긴 뒤 넘긴 것을 받는 쪽까지 이어 돌리기, apart 의 "그만둘게", "보여 줘".
 

@@ -7,7 +7,7 @@
 # record = 지금 상태를 기록. 이번 답에서 find 를 건너뛰었으면 그 사이 바뀐 것을 '확인 안 된 변경'으로 남기고 알린다
 # clear  = 모은 것을 비움(넘겨서 protect 에 적은 뒤). 그 사이 새로 적은 결정을 보여 준다
 # note   = git p2s note "주제: 정한 것. 까닭: …"  사용자가 정한 것을 지난 기록에 한 줄 더한다
-# log    = git p2s log <낱말> <낱말>  지난 기록에서 드문 낱말이 맞은 줄부터 8줄과 주제 목록. --all 이면 모두
+# log    = git p2s log <낱말> <낱말>  지난 기록에서 드문 낱말이 맞은 줄부터 8줄과 주제 목록(결정이 20개 이하면 결정을 모두). --all 이면 모두
 # HANDOFF.md 의 done 은 5줄을 넘거나 지워지면 find·record·clear 가 지난 기록으로 옮긴다
 set -e
 c=$(git rev-parse --git-common-dir)
@@ -41,8 +41,8 @@ case "$1" in
       echo "적지 않음. 연락처로 보이는 것이 있다. 빼고 다시 적는다."; exit 0
     fi
     # 원문은 저장하지 않고 어느 대화인지만 남긴다
-    if [ -n "$CLAUDE_CODE_SESSION_ID" ]; then w=" [claude $(printf %.8s "$CLAUDE_CODE_SESSION_ID")]"
-    elif [ -n "$OPENCODE_SESSION_ID" ]; then w=" [opencode $(printf %.16s "$OPENCODE_SESSION_ID")]"
+    if [ -n "$OPENCODE_SESSION_ID" ]; then w=" [opencode $OPENCODE_SESSION_ID]"
+    elif [ -n "$CLAUDE_CODE_SESSION_ID" ]; then w=" [claude $(printf %.8s "$CLAUDE_CODE_SESSION_ID")]"
     elif [ -n "$CODEX_THREAD_ID" ]; then w=" [codex $(printf %.13s "$CODEX_THREAD_ID")]"
     else w=""; fi
     mkdir -p "$(dirname "$l")"
@@ -58,17 +58,18 @@ case "$1" in
       BEGIN { n = split(tolower(ENVIRON["P2S_Q"]), w, " ") }
       { sub(/\r$/, ""); sub(/ \[(claude|opencode|codex) [^]]*\]$/, ""); line[NR] = $0; low = tolower($0)
         p = index($0, ": ")
-        if (p > 14 && substr($0, 14, length("(한 일)")) != "(한 일)") { t = substr($0, 14, p - 14); if (t in at) name[at[t]] = ""; at[t] = NR; name[NR] = t }
+        if (p > 14 && substr($0, 14, length("(한 일)")) != "(한 일)") { t = substr($0, 14, p - 14); if (t in at) name[at[t]] = ""; at[t] = NR; name[NR] = t; dec[NR] = 1; nd++ }
         for (i = 1; i <= n; i++) if (index(low, w[i])) { hit[NR, i] = 1; df[i]++ } }
       END {
         for (r = 1; r <= NR; r++) { s = 0; for (i = 1; i <= n; i++) if ((r, i) in hit) s += 1 / df[i]; if (s > 0) { m++; sc[r] = s } }
         for (k = 0; k < 8 && k < m; k++) { b = 0; for (r = 1; r <= NR; r++) if ((r in sc) && !(r in use) && (!b || sc[r] >= sc[b])) b = r; use[b] = 1 }
+        if (nd <= 20) { for (r = 1; r <= NR; r++) if (dec[r]) use[r] = 1 }
         if (n && !m) print "맞는 기록 없음"
         if (m > 8) print "(" m "줄 가운데 관련 높은 8줄)"
         for (r = 1; r <= NR; r++) if (r in use) print line[r]
-        for (r = NR; r >= 1 && cnt < 100; r--) if (name[r] != "") { cnt++; topics = name[r] (topics ? ", " topics : "") }
+        if (nd > 20) for (r = NR; r >= 1 && cnt < 100; r--) if (name[r] != "") { cnt++; topics = name[r] (topics ? ", " topics : "") }
         if (topics) print "기록에 있는 주제: " topics
-        print "(주제 이름으로 다시 찾을 수 있다. 같은 주제면 뒤 줄이 앞 줄을 바꾼 것이다)"
+        print "(" (nd > 20 ? "주제 이름으로 다시 찾을 수 있다. " : "") "같은 것을 말하면 뒤 줄이 앞 줄을 바꾼 것이다)"
       }' "$l"
     exit 0 ;;
   find|record|clear) ;;

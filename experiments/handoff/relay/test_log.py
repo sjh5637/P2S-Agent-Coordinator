@@ -46,7 +46,20 @@ class LogTest(unittest.TestCase):
     def dones(self):
         return [x[6:] for x in (self.repo / "HANDOFF.md").read_text(encoding="utf-8").splitlines() if x.startswith("done: ")]
 
+    def fill(self, n=25):
+        self.log.write_bytes("".join(f"- 2026-01-01 채움 {i}: 그냥 둠\n" for i in range(n)).encode("utf-8"))
+
+    def test_small_log_shows_every_decision(self):
+        # 여섯 세션 시험(git-2): 함수 이름으로만 찾아 '종이 이름 가림'을 놓쳤다. 적을 때는 다 보여 준다
+        self.p2s("note", "표시: 종이로 나가는 것은 이름을 가린다")
+        self.handoff(*[f"일 {i}" for i in range(1, 9)])
+        self.p2s("record")
+        out = self.p2s("log", "poster", "wall_list")
+        self.assertIn("이름을 가린다", out)
+        self.assertNotIn("일 1", out)
+
     def test_note_then_log_finds_it(self):
+        self.fill()
         self.p2s("note", "CSV 내보내기: 쉼표 구분")
         self.p2s("note", "CSV 내보내기: 세미콜론 구분. 까닭: 학교 프로그램이 쉼표를 못 읽음")
         self.p2s("note", "버튼: 초록")
@@ -57,6 +70,7 @@ class LogTest(unittest.TestCase):
         self.assertIn("버튼", out)
 
     def test_log_without_match_still_shows_topics(self):
+        self.fill()
         self.p2s("note", "출력물의 이름 표기: 첫 글자만 남김")
         out = self.p2s("log", "zzz")
         self.assertIn("맞는 기록 없음", out)
@@ -141,7 +155,7 @@ class LogTest(unittest.TestCase):
     def test_topics_come_from_decisions_only(self):
         self.handoff(*[f"일 {i}: 자세히" for i in range(1, 9)])
         self.p2s("record")
-        self.p2s("note", "버튼: 초록")
+        self.log.write_bytes((self.text() + "".join(f"- 2026-01-01 버튼: 초록 {i}\n" for i in range(25))).encode("utf-8"))
         topics = self.p2s("log", "zzz").split("기록에 있는 주제: ")[1].splitlines()[0]
         self.assertEqual(topics, "버튼")
 

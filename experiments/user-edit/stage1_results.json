@@ -1,0 +1,1371 @@
+{
+ "git": "git version 2.54.0.windows.1",
+ "sizes_bytes": {
+  "A": {
+   "bash": 174,
+   "pwsh": 198
+  },
+  "B1": {
+   "bash": 343,
+   "pwsh": 421
+  },
+  "B2a": {
+   "bash": 158,
+   "pwsh": 180
+  },
+  "B2b": {
+   "bash": 282,
+   "pwsh": 326
+  },
+  "D": {
+   "bash": 178,
+   "pwsh": 219
+  }
+ },
+ "results": [
+  {
+   "method": "A",
+   "shell": "bash",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "A",
+   "shell": "bash",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "A",
+   "shell": "pwsh7",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "A",
+   "shell": "pwsh7",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "A",
+   "shell": "ps51",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "A",
+   "shell": "ps51",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": false,
+     "got": [
+      "calc.js"
+     ],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "bash",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "bash",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "pwsh7",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "pwsh7",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "ps51",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B1",
+   "shell": "ps51",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "bash",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "bash",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "pwsh7",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "pwsh7",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "ps51",
+   "where": "copy",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  },
+  {
+   "method": "B2b",
+   "shell": "ps51",
+   "where": "main",
+   "cases": {
+    "k1 큰 파일 한 줄": {
+     "ok": true,
+     "got": [
+      "calc.js"
+     ],
+     "want": [
+      "calc.js"
+     ]
+    },
+    "k2 세 파일 한 줄씩": {
+     "ok": true,
+     "got": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ],
+     "want": [
+      "calc.js",
+      "char.js",
+      "style.css"
+     ]
+    },
+    "k3a 에이전트 새 파일": {
+     "ok": true,
+     "got": [
+      "char.js"
+     ],
+     "want": [
+      "char.js"
+     ]
+    },
+    "k3b 원래 파일(에이전트 안 건드림)": {
+     "ok": true,
+     "got": [
+      "README.md"
+     ],
+     "want": [
+      "README.md"
+     ]
+    },
+    "k6a 저장만 다시": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6b 줄바꿈만 CRLF": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k6c 가지 갔다 옴": {
+     "ok": true,
+     "got": [],
+     "want": []
+    },
+    "k7 사용자 수정 없음": {
+     "ok": true,
+     "got": [],
+     "want": []
+    }
+   },
+   "k4": {
+    "before_sees_user": true,
+    "before": [
+     "calc.js"
+    ],
+    "after": []
+   }
+  }
+ ]
+}

@@ -40,7 +40,7 @@
 7. 양쪽의 뜻이 부딪쳐 둘 다 살릴 수 없으면 `git merge --abort` 하고 무엇이 부딪치는지 알린다. 정리하지 않는다.
 8. 합친 뒤 테스트를 돌린다. 실패하는 테스트, 문서와 어긋나 보이는 코드는 고치지도 되돌리지도 않고 '확인 필요'로 알린다.
 9. 원래 폴더에 HANDOFF.md 가 있으면 합친 일을 `done:` 한 줄로 더한다. 다른 줄은 고치지 않는다.
-10. 합치기가 커밋으로 끝난 뒤에만 정리한다. `git -C <복사본> status --short --ignored` 에 HANDOFF.md, 캐시(`__pycache__` 등), 복사한 스킬 말고 남은 것이 있으면 지우지 않고 알린다. 없으면 `git worktree remove --force <복사본>`, `git branch -d p2s/<이름>`. git 이 거절하면 그대로 두고 알린다.
+10. 합치기가 커밋으로 끝난 뒤에만 정리한다. 먼저 `git p2s take <복사본>` 으로 결정을 가져온다. `git -C <복사본> status --short --ignored` 에 HANDOFF.md, 캐시(`__pycache__` 등), `.p2s/`, 복사한 스킬 말고 남은 것이 있으면 지우지 않고 알린다. 없으면 `git worktree remove --force <복사본>`, `git branch -d p2s/<이름>`. git 이 거절하면 그대로 두고 알린다.
 11. 무엇을 합쳤는지, 겹쳐서 푼 곳, 테스트 결과, 보호 중인 것을 알린다.
 
 ## 그 밖의 말

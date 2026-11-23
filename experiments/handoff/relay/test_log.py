@@ -28,7 +28,7 @@ class LogTest(unittest.TestCase):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "base")
         git(self.repo, "-c", f"alias.s=!sh '{SCRIPT.as_posix()}'", "s", "setup")
-        self.log = self.repo / ".git" / "p2s-log.md"
+        self.log = self.repo / ".p2s" / "log.md"
 
     def tearDown(self):
         shutil.rmtree(self.root, ignore_errors=True)
@@ -47,6 +47,7 @@ class LogTest(unittest.TestCase):
         return [x[6:] for x in (self.repo / "HANDOFF.md").read_text(encoding="utf-8").splitlines() if x.startswith("done: ")]
 
     def fill(self, n=25):
+        self.log.parent.mkdir(exist_ok=True)
         self.log.write_bytes("".join(f"- 2026-01-01 채움 {i}: 그냥 둠\n" for i in range(n)).encode("utf-8"))
 
     def test_small_log_shows_every_decision(self):
@@ -159,20 +160,55 @@ class LogTest(unittest.TestCase):
         topics = self.p2s("log", "zzz").split("기록에 있는 주제: ")[1].splitlines()[0]
         self.assertEqual(topics, "버튼")
 
-    def test_copies_share_the_log(self):
+    def test_nothing_is_written_into_git_dir(self):
+        # Codex 샌드박스는 .git 쓰기를 막는다(세션 4 이어받기에서 find·record 가 Permission denied)
+        def state():
+            # git 은 있는 파일 내용의 시각만 새로 찍기도 한다(막혀 있으면 .p2s 에 쓴다). 이름과 내용만 견준다
+            return sorted((p.relative_to(self.repo).as_posix(), p.read_bytes()) for p in (self.repo / ".git").rglob("*") if p.is_file())
+        before = state()
+        self.handoff(*[f"일 {i}" for i in range(1, 9)])
+        for a in (("find",), ("note", "버튼: 초록"), ("log", "버튼"), ("record",), ("find",), ("record",), ("clear",)):
+            self.p2s(*a)
+            (self.repo / "a.txt").write_bytes(a[0].encode() + b"\n")
+        self.assertEqual(state(), before)
+
+    def test_works_without_the_alias(self):
+        # Codex 가 처음 넘기면 setup 이 .git/config 에 쓰지 못한다. 스킬 폴더의 스크립트로 바로 부를 수 있어야 한다
+        git(self.repo, "config", "--unset", "alias.p2s")
+        call = ("-c", f"alias.p2s=!sh '{SCRIPT.as_posix()}'", "p2s")
+        git(self.repo, *call, "record")
+        (self.repo / "a.txt").write_bytes("사용자\n".encode())
+        self.assertIn("+사용자", git(self.repo, *call, "find"))
+
+    def test_state_folder_stays_out_of_commits(self):
+        self.p2s("record")
+        self.assertEqual(git(self.repo, "status", "--short").strip(), "")
+        git(self.repo, "add", "-A")
+        self.assertEqual(git(self.repo, "diff", "--cached", "--name-only").strip(), "")
+
+    def test_take_brings_decisions_of_a_copy_once(self):
         self.p2s("note", "버튼: 초록")
         copy = self.root / "내 앱-x"
         git(self.repo, "worktree", "add", "-q", "-b", "p2s/x", str(copy), "HEAD")
-        self.assertIn("초록", self.p2s("log", "버튼", cwd=copy))
         self.p2s("note", "글꼴: 맑은 고딕", cwd=copy)
-        self.assertIn("맑은", self.p2s("log", "글꼴"))
+        self.assertIn("초록", self.p2s("log", "버튼", cwd=copy))
+        self.assertNotIn("맑은", self.text())
+        self.assertIn("1개", self.p2s("take", str(copy)))
+        self.p2s("take", str(copy))
+        self.assertEqual(self.text().count("맑은"), 1)
+        self.assertIn("맑은", self.p2s("clear"))
 
-    def test_log_in_project_file(self):
-        git(self.repo, "config", "p2s.log", ".p2s/log.md")
+    def test_big_state_is_trimmed_on_clear_and_still_works(self):
         self.p2s("record")
-        self.p2s("note", "버튼: 초록")
-        self.assertIn("초록", (self.repo / ".p2s" / "log.md").read_text(encoding="utf-8"))
+        for i in range(30):
+            (self.repo / "a.txt").write_bytes(f"{i}\n".encode())
+            self.p2s("record")
+        n = sum(1 for p in (self.repo / ".p2s" / "objects").rglob("*") if p.is_file())
+        git(self.repo, "-c", "p2s.maxobjects=10", "p2s", "clear")
+        self.assertLess(sum(1 for p in (self.repo / ".p2s" / "objects").rglob("*") if p.is_file()), n)
         self.assertIn("사용자가 고친 것 없음", self.p2s("find"))
+        (self.repo / "a.txt").write_bytes("사용자\n".encode())
+        self.assertIn("+사용자", self.p2s("find"))
 
     def test_note_and_log_leave_no_trace(self):
         self.p2s("note", "버튼: 초록")

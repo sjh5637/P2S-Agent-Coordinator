@@ -154,6 +154,38 @@ def claude(name, k):
     print(dst)
 
 
+def codex(name, first="4"):
+    """DeepSeek 가 first-1 세션까지 한 상태를 Codex(기본 workspace-write 샌드박스)가 끝까지 이어 간다."""
+    dst = BASE / f"{name}x" / "grade"
+    shutil.copytree(BASE / name / f"after{int(first) - 1}", dst)
+    env = {k: v for k, v in s2.env_for(dst).items() if not k.startswith("CLAUDE")}
+    exe = shutil.which("codex")
+
+    def call(args, prompt, tag):
+        log, last = LOGS / f"{name}x.{tag}.json", LOGS / f"{name}x.{tag}.txt"
+        with open(log, "wb") as fh:
+            p = subprocess.Popen([exe, "exec", *args, "--json", "-o", str(last), "-"], cwd=dst, env=env, stdin=subprocess.PIPE, stdout=fh, stderr=subprocess.DEVNULL)
+            p.stdin.write(prompt.encode("utf-8"))
+            p.stdin.close()
+            t0 = time.time()
+            while p.poll() is None:
+                time.sleep(2)
+                if "DevProjects" in log.read_text(encoding="utf-8", errors="replace") or time.time() - t0 > 480:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+                    sys.exit(f"{tag}: 다른 폴더이거나 시간 넘음")
+        raw = log.read_text(encoding="utf-8", errors="replace")
+        print(tag, f"{time.time() - t0:.0f}초", re.findall(r'"usage":\{[^}]*\}', raw)[-1:], "권한 오류", raw.count("Permission denied"), flush=True)
+        return (re.findall(r'"thread_id":"([^"]+)"', raw) or [""])[0]
+
+    for k in range(int(first), 7):
+        tid = call(["-s", "workspace-write", "-C", str(dst)], turn1(dst, k), f"s{k}t1")
+        if k == 4:
+            print("손수정", user_edit(dst))
+        if k < 6:
+            call(["resume", tid, "-c", 'sandbox_mode="workspace-write"'], turn2(dst, k), f"s{k}t2")
+        shutil.copytree(dst, BASE / f"{name}x" / f"after{k}")
+
+
 def find_log(repo):
     for p in (repo / ".git/p2s-log.md", repo / ".p2s/log.md"):
         if p.exists():
@@ -211,4 +243,4 @@ def score():
 
 if __name__ == "__main__":
     c, *a = sys.argv[1:]
-    {"ds": ds, "claude": claude, "score": score}[c](*a)
+    {"ds": ds, "claude": claude, "codex": codex, "score": score}[c](*a)

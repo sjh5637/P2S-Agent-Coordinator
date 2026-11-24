@@ -102,7 +102,18 @@
 - z.ai: 사용자 허락(11-24)으로 OpenCode 안의 `opencode-go/glm-5.3` 을 시험. 설치 5/5, 넘기기 3/3, 이어달리기 3/3, apart 3/3(`experiments/glm/RESULTS.md`). ZCode 는 `.agents/skills/` 를 읽어 `universal` 로 충분하다(`zcode` 를 더하면 두 번 나옴). z.ai 약관이 개인 사용자의 내용을 개선에 쓸 수 있다고 해서 ZCode 로는 모델을 부르지 않았다. 채점기 두 곳이 낡음(`score_sender` 가 `.p2s/` 를 코드로 셈, `score_apart` 가 복사본 이름을 `.` 로 기대).
 - 맨 위 `README.md`·`README.ko.md` 는 옛 제품 설명이라 첫머리에 새 설치 문서를 가리키는 줄을 넣었다.
 
+### 계산기 실전 시험과 고침 (2026-11-24)
+
+사용자 과제로 Claude·Codex·z.ai·OpenCode 를 실제처럼 이어 돌려 문제 여덟 가지(P1~P8)를 찾았다(`experiments/calc-real/RESULTS.md`). 사용자가 고치라고 해 가지 `p2s/calc-fix` 에서 고치고 다시 돌렸다(`experiments/calc-fix/RESULTS.md`). **아직 main 에 합치지 않았다**(사용자 결정 기다림).
+
+- 새 줄 `check:`(만들었지만 사람이 쓰는 대로 해 보지 않은 것). 새 명령 `git p2s user`(일하는 동안의 사람 수정), `git p2s commit`(사용자 이름, 비밀 파일 막기). `take` 가 보호·남은 일·확인 안 한 것까지 옮긴다. `find` 는 이미 되돌린 것을 가려낸다. `clear` 가 복사본의 시작 지시문을 알려 준다.
+- 글로만 적은 규칙은 어길 때가 있어 되도록 스크립트로 옮겼다. 고치다가 여섯 가지(P9~P14)를 더 찾아 고쳤다.
+- 다시 돌린 여덟 판(DeepSeek 2, Claude 6): P1·P2·P5·P6·P8 모두 됨. P4 는 Claude 6판 가운데 2판 놓침, 1판은 명령 실패였고 그때마다 고쳤다(마지막 스크립트로는 1/1). P7 은 Codex·GLM 에서 나온 문제라 스크립트 시험으로만 봤다.
+- 비용: `check` 때문에 브라우저로 눌러 보면 캐시 읽기가 1.3~2.5배. Claude 가 나누기·합치기를 맡으면 1단계 작업의 72%가 든다(복사본 하나). DeepSeek 조정도 2/2 됐다.
+
 ## 다음에 할 일 (차례대로)
+
+0. 다음 시험: 3D 계산기(`experiments/calc-3d/PLAN.md`, 사용자 과제 11-24). 여러 저렴한 모델, 상황 18가지, Claude 혼자 판과 견줘 토큰과 실효성을 본다. 사용자가 시작하라고 하면 한다.
 
 1. ④ 1단계(코드만)는 끝남(`experiments/user-edit/RESULTS.md`: B2b 임시 색인 스냅샷 8/8, '답을 시작할 때 찾기'가 필요). 2단계(에이전트 재현)도 끝남: B2b·A 각 Claude 2/2·DeepSeek 2/2, 수정 없을 때 잘못 잡음 0, C·E 는 놓침. 실제 비용 Claude 약 1.01M(턴마다 대화 크기 합), DeepSeek 입력 212k·캐시 3.21M. 사용자와 2차 실험(`experiments/user-edit/PLAN2.md`: git 협업 / 복사본만 커밋 / B2b 글 / B2b 스크립트)을 정함. 1단계(코드만)와 실제 에이전트 시험을 거쳐 방식 4(스크립트 `p2s-snap.sh`, `git p2s find/record/clear`)로 정함(사용자 결정 11-23): git 협업(1a)은 같은 상황에서 놓쳤고 사용자 폴더 가지를 바꿔 둠, 방식 4는 '기록할 때 다음 답은 find 부터라고 알려 주기'를 넣은 뒤 Claude 3/3·DeepSeek 1/1. 가지 `p2s/snap` 에 스킬 반영·확인을 끝내고 main 에 합침(사용자 결정 11-23). 스킬 복사본 두 곳(`.claude/skills/`, `p2s-calc-trial`)도 `p2s-snap.sh` 까지 맞춤. 앞서 적은 'Claude 약 1.01M'은 마지막 대화 크기만 더한 값이라 작다. 실제로는 캐시 읽기 4.37M·쓰기 366k·출력 40k.
 2. 지난 기록 관리: 시험 세 번 끝(`experiments/records/RESULTS.md`). 사용자 결정 11-23: 결정과 까닭만 저장, 5줄 넘으면 옮김. `p2s/records`·`p2s/codex` 로 만들고 여섯 세션 시험과 Codex 이어받기까지 끝내 main 에 합침(11-23). 기록은 `.p2s/` 에 둔다(Codex 가 `.git` 쓰기를 막음). 프로젝트 설치(`npx skills`, `-g` 없이)는 `p2s/project-install` 로 main 에 합침. 시험 때 주의: `opencode run` 은 cwd 가 아니라 `PWD` 를 따라간다(첫 시험이 실제 저장소에서 돌았다).

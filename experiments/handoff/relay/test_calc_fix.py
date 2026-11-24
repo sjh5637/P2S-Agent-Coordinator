@@ -178,6 +178,101 @@ class P4EditsDuringWork(Base):
         self.assertIn("없음", self.p2s("user", "a.txt", "nothing like this"))
         self.assertIn("사용자가 고친 것 없음", self.p2s("find"))
 
+    def test_user_still_finds_it_after_several_records(self):
+        # calc-fix c2: 에이전트가 record 를 여러 번 부른 뒤 user 를 불렀다
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "one\n사용자\nthree\n")
+        for _ in range(3):
+            self.p2s("record")
+        self.assertIn("사용자 것으로 옮김", self.p2s("user", "a.txt", "사용자"))
+        self.assertIn("+사용자", live(self.p2s("find")))
+
+    def test_user_works_after_record_then_find(self):
+        # calc-fix c4: `git p2s record; git p2s find` 를 이어 부른 뒤 user 를 불러 "그런 변경 없음"이 나왔다
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "one\n사용자\nAGENT\n")
+        self.p2s("record")
+        self.p2s("find")
+        self.assertIn("사용자 것으로 옮김", self.p2s("user", "a.txt", "사용자"))
+        self.write("a.txt", "one\n사용자\nAGENT\nfour\n")
+        out = self.p2s("record")
+        self.assertIn("four", out)
+        self.assertNotIn("+사용자", out)  # 앞 답에서 바뀐 것까지 다시 늘어놓지 않는다
+        self.assertIn("+사용자", live(self.p2s("find")))
+
+    def test_user_works_before_record(self):
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "one\n사용자\nthree\n")
+        self.assertIn("사용자 것으로 옮김", self.p2s("user", "a.txt", "사용자"))
+        self.p2s("record")
+        self.assertIn("+사용자", live(self.p2s("find")))
+
+    def test_closed_pipe_does_not_lose_the_record(self):
+        # calc-fix c1·c2: 에이전트가 `git p2s record | head -5` 처럼 부른다. 출력이 끊겨도 기록은 남아야 한다
+        self.p2s("find")
+        self.write("a.txt", "one\nAGENT\nthree\n")
+        for cmd in ("record", "find"):
+            p = subprocess.Popen(["git", "p2s", cmd], cwd=self.repo, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            p.stdout.close()
+            p.wait()
+        out = self.p2s("find")
+        self.assertIn("사용자가 고친 것 없음", out)
+        self.assertNotIn("AGENT", out)
+        self.write("a.txt", "one\nAGENT2\nthree\n")
+        self.assertNotIn("find 를 하지 않았다", self.p2s("record"))
+
+    def test_listing_is_one_line(self):
+        # 끝 몇 줄만 봐도(tail) 목록과 할 일이 다 보여야 한다
+        self.p2s("find")
+        self.write("a.txt", "ONE\ntwo\nTHREE\n")
+        self.write("c.txt", "새 파일\n")
+        lines = self.p2s("record").strip().splitlines()
+        self.assertEqual(len(lines), 2)
+        for word in ("ONE", "THREE", "새 파일 c.txt"):
+            self.assertIn(word, lines[0])
+        self.assertIn("git p2s user", lines[1])
+
+    def test_second_find_does_not_turn_my_work_into_the_users(self):
+        # calc-fix c3: 일하는 도중 find 를 한 번 더 불러 제 코드 전부가 '사용자가 고친 것'이 되었다
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "AGENT\ntwo\n사용자\n")
+        self.write("b.txt", "".join(f"agent {i}\n" for i in range(9)))
+        out = self.p2s("find")
+        self.assertEqual(live(out), "")
+        self.assertIn("확인 안 된 변경", out)
+        self.assertIn("git p2s user", out)
+        self.assertIn("+사용자", out)
+        out = self.p2s("record")  # 그래도 record 는 첫 find 뒤 전부를 보여 준다
+        self.assertIn("+사용자", out)
+        self.assertIn("사용자 것으로 옮김", self.p2s("user", "a.txt", "사용자"))
+        out = self.p2s("find")
+        self.assertIn("+사용자", live(out))
+        self.assertNotIn("AGENT", live(out))
+        self.p2s("clear")
+        self.assertNotIn("확인 안 된", self.p2s("find"))
+
+    def test_answer_without_record_still_shows_the_users_edit(self):
+        # 고치지 않은 답(설명 등)은 record 를 하지 않는다. 그 뒤의 사용자 수정이 사라지면 안 된다
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "one\ntwo\n사용자\n")
+        self.assertIn("+사용자", self.p2s("find"))
+        self.write("a.txt", "AGENT\ntwo\n사용자\n")
+        self.p2s("record")
+        self.assertIn("+사용자", self.p2s("find"))
+
+    def test_big_changes_are_named_by_file(self):
+        self.p2s("record")
+        self.p2s("find")
+        self.write("a.txt", "".join(f"x {i}\n" for i in range(30)))
+        out = self.p2s("record")
+        self.assertIn("a.txt", out)
+        self.assertNotIn("x 7", out)
+
     def test_record_without_changes_stays_quiet(self):
         self.p2s("find")
         self.assertNotIn("git p2s user", self.p2s("record"))
@@ -206,6 +301,17 @@ class P3TakeFromCopy(Base):
         self.p2s("take", str(c))
         self.assertEqual(self.read("HANDOFF.md"),
                          "mode: work\ndone: 앞일\nprotect: a.txt | 가 | 11-20\nprotect: b.txt | 나 | 11-24\n")
+
+    def test_unfinished_todo_is_not_lost(self):
+        # calc-fix c1·c2: 1단계만 하고 합치자 2단계 사양이 복사본과 함께 지워졌다(d2 는 스스로 옮겼다)
+        c = self.add_copy()
+        self.write("HANDOFF.md", "mode: work\ndone: 1단계\ntodo: 2단계 | 그래프\nscope: graph.js\n", repo=c)
+        self.p2s("take", str(c))
+        self.assertEqual(self.read("HANDOFF.md"), "mode: work\ntodo: 2단계 | 그래프\nscope: graph.js\n")
+        d = self.add_copy("y")
+        self.write("HANDOFF.md", "mode: work\ntodo: 글꼴\nscope: font.css\n", repo=d)
+        self.p2s("take", str(d))  # 원래 폴더에 scope 가 있으면 그것을 지킨다
+        self.assertEqual(self.read("HANDOFF.md"), "mode: work\ntodo: 2단계 | 그래프\nscope: graph.js\ntodo: 글꼴\n")
 
     def test_nothing_to_move_makes_no_handoff(self):
         c = self.add_copy()
@@ -410,6 +516,16 @@ class P1Unchecked(Base):
         self.write("HANDOFF.md", "mode: work\ndone: 버튼\ndone: 그래프\ncheck: 눌러 보지 않음\n")
         self.assertNotIn("check", self.p2s("record"))
         self.p2s("find")
+        self.assertNotIn("check", self.p2s("record"))
+
+    def test_record_asks_again_when_check_was_there_before_the_work(self):
+        # calc-fix c2: 조정이 일을 시키며 check: 없음 을 미리 적었다. 그것 때문에 묻지 않으면 안 된다
+        self.write("HANDOFF.md", "mode: work\ntodo: 버튼\ntodo: 그래프\ncheck: 없음\n")
+        self.p2s("find")
+        self.write("HANDOFF.md", "mode: work\ndone: 버튼\ntodo: 그래프\ncheck: 없음\n")
+        self.assertIn("check:", self.p2s("record"))
+        self.p2s("find")
+        self.write("HANDOFF.md", "mode: work\ndone: 버튼\ndone: 그래프\ncheck: 그래프를 눌러 보지 않음\n")
         self.assertNotIn("check", self.p2s("record"))
 
     def test_clear_asks_for_check_when_missing(self):

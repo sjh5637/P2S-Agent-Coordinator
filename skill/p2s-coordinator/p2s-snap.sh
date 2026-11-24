@@ -53,6 +53,12 @@ n=$s/new
 l=$s/log.md
 v=$s/snap
 today=$(date +%Y-%m-%d)
+# 에이전트는 `git p2s record | head -5` 처럼 부른다. 출력이 끊겨도 기록은 끝까지 하도록 다 한 뒤에 한꺼번에 보여 준다
+case "$1" in
+  find|record|user|clear|take)
+    exec 3>&1 > "$s/out"
+    trap 'exec >&3; cat "$s/out"; rm -f "$s/out"' EXIT ;;
+esac
 # 복사본(worktree)이면 원래 폴더의 기록도 함께 본다
 top=$(cd "$c/.." && pwd)
 if [ "$top" = "$(pwd)" ]; then l0=""; else l0="$top/$s/log.md"; fi
@@ -96,10 +102,12 @@ case "$1" in
       done < "$2/$s/log.md"
     fi
     echo "복사본의 기록 ${k}개를 가져옴"
-    # 지킬 것과 확인 안 한 것은 복사본을 지우면 사라진다. 원래 폴더의 HANDOFF.md 에 없는 줄만 더한다
+    # 남은 일, 지킬 것, 확인 안 한 것은 복사본을 지우면 사라진다. 원래 폴더의 HANDOFF.md 에 없는 줄만 더한다
     if [ -f "$2/HANDOFF.md" ]; then
       x=$(tr -d '\r' < "$2/HANDOFF.md" | awk -v mine=HANDOFF.md '
-        BEGIN { while ((getline x < mine) > 0) { sub(/\r$/, "", x); has[x] = 1 } }
+        BEGIN { while ((getline x < mine) > 0) { sub(/\r$/, "", x); has[x] = 1; if (x ~ /^scope: /) scope = 1 } }
+        /^todo: / && !($0 in has) { todo = 1; print }
+        /^scope: / && todo && !scope
         /^(protect|stale|ask|check): / && !/^check: *없음/ && !($0 in has)')
       if [ -n "$x" ]; then
         if [ ! -f HANDOFF.md ]; then echo 'mode: work' > HANDOFF.md; fi
@@ -149,14 +157,17 @@ esac
 
 # 끝낸 일이 있는데 확인 안 한 것(check)을 적지 않았으면 알린다
 nocheck=
-if [ -f HANDOFF.md ] && ! grep -q '^check:' HANDOFF.md; then
+check=
+if [ -f HANDOFF.md ]; then
+  check=$(tr -d '\r' < HANDOFF.md | grep '^check:' || true)
   x=$(tr -d '\r' < HANDOFF.md | grep '^done: ' || true)
   if [ "$1" = record ] && [ -s "$h" ]; then x=$(printf '%s\n' "$x" | grep -vxF -f "$h" || true); fi
-  if [ -n "$x" ]; then nocheck=1; fi
+  # record 는 이번 답에서 done 을 더했는데 check 가 그대로일 때도 알린다(일하기 전에 적혀 있던 check 일 수 있다)
+  if [ -n "$x" ] && { [ -z "$check" ] || { [ "$1" = record ] && [ "$check" = "$(cat "$h.check" 2>/dev/null)" ]; }; }; then nocheck=1; fi
 fi
 say_check() {
   if [ -n "$nocheck" ]; then
-    echo "!! 끝낸 일(done)이 있는데 HANDOFF.md 에 check: 줄이 없다. 사람이 쓰는 대로(화면에서 누르기, 실행하기) 해 보지 않은 것을 check: 로 적는다. 테스트 통과는 해 본 것이 아니다. 다 해 봤으면 check: 없음"
+    echo "!! 끝낸 일(done)이 있는데 HANDOFF.md 에 그 일의 check: 를 적지 않았다. 그 일에서 사람이 쓰는 대로(화면에서 누르기, 실행하기) 해 보지 않은 것을 check: 로 적는다. 테스트 통과는 해 본 것이 아니다. 다 해 봤으면 check: 없음"
   fi
 }
 
@@ -166,7 +177,8 @@ keep_done() {
     if [ -n "$x" ] && ! grep -qF -- " (한 일) $x" "$l" 2>/dev/null; then printf '%s\n' "- $today (한 일) $x" >> "$l"; fi
   done
 }
-if [ -f HANDOFF.md ]; then
+if [ -f HANDOFF.md ] && [ "$1" != user ]; then
+  printf '%s\n' "$check" > "$h.check"
   if [ -s "$h" ]; then
     keep_done "$(tr -d '\r' < HANDOFF.md | awk -v old="$h" '
       /^done: / { now[$0] = 1 } END { while ((getline x < old) > 0) if (!(x in now)) print substr(x, 7) }')"
@@ -281,7 +293,7 @@ settle() {
       for (i = 1; i <= c; i++) if (on[i]) { st[i] = state(i); if (st[i] < 3) keep++ }
       printf "" > out
       for (i = 1; i <= c; i++) if (on[i] && st[i] < 3) printf "%s%s", H[i], (M[i] A[i] == "" ? "" : L[i] "\n" B[i]) > out
-      k = list(1, title)
+      if (title != "") k = list(1, title)
       if (!quiet) {
         k += list(2, "== 사용자가 고친 뒤 또 바뀐 것(그 줄은 지금 파일에 없다. 사용자의 뜻이 남아 있으면 지킨다) ==")
         k += list(3, "== 되돌려진 것(지금 파일에 없다. 사용자가 되돌리라고 하지 않았으면 알린다) ==")
@@ -291,19 +303,19 @@ settle() {
   mv "$1.tmp" "$1"
   rm -f "$s/batch"
 }
-# 바뀐 작은 곳을 한 줄씩
+# 바뀐 작은 곳을 한 줄에 모아 보여 준다(에이전트는 `| tail` 로 끝만 보기도 한다)
 brief() {
   LC_ALL=C awk "$reader"'
     function cut(x) { if (length(x) > 110) { x = substr(x, 1, 110); sub(/[\300-\377][\200-\277]*$/, "", x); x = x "…" } return x }
     function hunk(   n, z, j, x) {
-      if (hd ~ /\nnew file/) { print "새 파일: " p; return }
-      if (hd ~ /\ndeleted file/) { print "지움: " p; return }
+      if (hd ~ /\nnew file/) { out = out "새 파일 " p " ‖ "; return }
+      if (hd ~ /\ndeleted file/) { out = out "지움 " p " ‖ "; return }
       n = split(body, z, "\n")
-      if (n > 5 || body == "" || k >= 30) { big++; return }
-      for (j = 1; j < n; j++) x = x " " cut(z[j])
-      k++; print p ":" at x
+      if (n > 5 || body == "" || k >= 30) { if (!big[p]++) bigs = bigs " " p; return }
+      for (j = 1; j < n; j++) { gsub(/[ \t]+/, " ", z[j]); x = x " " cut(z[j]) }
+      k++; out = out p ":" at x " ‖ "
     }
-    END { done(); if (big) print "(크게 바뀐 곳 " big "군데는 뺌)" }'
+    END { done(); print "바뀐 작은 곳: " out (bigs == "" ? "" : "크게 바뀐 곳은 뺌:" bigs) }'
 }
 git add -A 2>/dev/null
 t=$(git write-tree)
@@ -311,40 +323,54 @@ have=0
 if [ -s "$v" ] && git cat-file -e "$(cat "$v")" 2>/dev/null; then have=1; fi
 case "$1" in
   find)
-    if [ $have = 1 ]; then changed "$(cat "$v")" "$t"; fi | settle "$u" "== 사용자가 고친 것 =="
-    if [ -s "$q" ]; then settle "$q" "== 확인 안 된 변경(find 를 건너뛴 답에서 바뀐 것). 내가 한 것이 아니면 사용자 것 ==" 1 < /dev/null; fi
+    # 앞의 find 뒤에 record 가 없었으면(같은 답에서 또 불렀거나 고치지 않은 답 뒤) 누가 고쳤는지 모른다. 사용자 것으로 단정하지 않는다
+    if [ $have = 1 ] && [ -f "$m" ]; then changed "$(cat "$v")" "$t" >> "$q"; fi
+    if [ $have = 1 ] && [ ! -f "$m" ]; then changed "$(cat "$v")" "$t"; fi | settle "$u" "== 사용자가 고친 것 =="
+    if [ -s "$q" ]; then settle "$q" "" 1 < /dev/null; fi
+    if [ -s "$q" ]; then
+      echo "== 확인 안 된 변경(find 와 record 사이가 아닌 때 바뀐 것). 내가 한 것이 아니면 사용자 것이다. \`git p2s user <파일> \"<그 줄의 글>\"\` 로 남긴다 =="
+      brief < "$q"
+    fi
     k=$(all_log | wc -l | tr -d ' ')
     if [ "$k" -gt 0 ]; then echo "지난 기록 ${k}개: 일을 시작하기 전에 \`git p2s log <할 일의 낱말> <낱말>\` 로 관련된 옛 결정을 본다."; fi
+    if [ ! -f "$m" ]; then
+      if [ -s "$s/before" ]; then cp "$s/before" "$s/before0"; fi
+      echo "$t" > "$s/before"
+    fi
     : > "$m" ;;
   record)
+    say_check
+    x=
     if [ $have = 1 ]; then
-      changed "$(cat "$v")" "$t" > "$s/batch"
+      o=$(cat "$s/before" 2>/dev/null || true)
+      if [ ! -f "$m" ] || [ -z "$o" ] || ! git cat-file -e "$o" 2>/dev/null; then o=$(cat "$v"); fi
+      changed "$o" "$t" > "$s/batch"
       if [ -s "$s/batch" ]; then
         if [ ! -f "$m" ]; then
           cat "$s/batch" >> "$q"
-          echo "!! 이번 답을 시작할 때 find 를 하지 않았다. 지난 기록 뒤 바뀐 것은 아래와 같다. 이 중 내가 이번 답에서 고치지 않은 것은 사용자가 고친 것이다:"
-        else
-          echo "이번 답에서 바뀐 곳. 내가 쓰지 않은 줄이 있으면 일하는 동안 사용자가 고친 것이다(\`git p2s user <파일> \"<그 줄의 글>\"\` 로 옮기고 알린다):"
+          echo "!! 이번 답을 시작할 때 find 를 하지 않았다. 아래에는 그 전에 사용자가 고친 것도 있다."
         fi
         brief < "$s/batch"
+        x="이 가운데 내가 쓰지 않은 줄은 일하는 동안 사용자가 고친 것이다. 하나라도 있으면 지금 \`git p2s user <파일> \"<그 줄의 글>\"\` 로 남긴다(알리기만 하면 다음 에이전트가 모른다). "
       fi
       rm -f "$s/batch"
-      cp "$v" "$s/before"
     fi
     rm -f "$m"
-    say_check
-    echo "기록함. 다음 답을 시작할 때는 먼저 find 를 한다." ;;
+    echo "${x}기록함. 다음 답을 시작할 때는 먼저 find 를 한다." ;;
   user)
-    # 답 도중이면 find 때부터, 마친 뒤면 그 답이 시작될 때부터 바뀐 것에서 찾는다
-    if [ -f "$m" ]; then x=$(cat "$v" 2>/dev/null); else x=$(cat "$s/before" 2>/dev/null); fi
-    if [ -n "$x" ] && git cat-file -e "$x" 2>/dev/null; then
+    # 마지막 find 뒤에 바뀐 것에서 찾는다(record 를 몇 번 했든). 없으면 그 앞 find 뒤까지(record 바로 뒤에 find 를 부르기도 한다)
+    : > "$s/pick"
+    for x in "$s/before" "$s/before0"; do
+      x=$(cat "$x" 2>/dev/null || true)
+      if [ -s "$s/pick" ] || [ -z "$x" ] || ! git cat-file -e "$x" 2>/dev/null; then continue; fi
       changed "$x" "$t" | P2S_F=$2 P2S_T=$3 LC_ALL=C awk "$reader"'
+        function flat(x) { gsub(/[ \t\n]+/, " ", x); sub(/^ /, "", x); sub(/ $/, "", x); return x }
         function hunk() {
-          if (p != ENVIRON["P2S_F"] || !index(body, ENVIRON["P2S_T"])) return
+          if (p != ENVIRON["P2S_F"] || (ENVIRON["P2S_T"] != "" && !index(flat(body), flat(ENVIRON["P2S_T"])))) return
           printf "%s%s", hd, (body == "" ? "" : hl "\n" body)
         }
         END { done() }' > "$s/pick"
-    else : > "$s/pick"; fi
+    done
     if [ -s "$s/pick" ]; then settle "$u" "사용자 것으로 옮김. 지금까지 모은 것:" 1 < "$s/pick"; else echo "그런 변경 없음: $2"; fi
     rm -f "$s/pick"
     exit 0 ;;

@@ -33,14 +33,14 @@
 
 1. `git worktree list` 와 `git branch --list "p2s/*"` 로 p2s 가지를 찾는다. 여럿이면 사용자가 말한 것만 한다. "다", "끝났어"처럼 모두를 가리키면 하나씩 차례로 다 한다. 어느 것인지 모르면 묻는다.
 2. 원래 폴더에서 `git p2s find`, 복사본에서 `git -C <복사본> p2s find` 를 한다. 나온 사용자 수정은 11번에서 알린다. 복사본의 일을 그 가지에 커밋한다: `git -C <복사본> p2s commit "p2s <이름>"`. 변경도 없고 `git log HEAD..p2s/<이름>` 도 비었으면 합칠 것이 없다고 알린다.
-3. `git diff --name-only HEAD...p2s/<이름>` 에 복사본 HANDOFF.md 의 scope 밖 파일이 있거나, protect 파일의 지킬 부분이 바뀌었으면(`git diff HEAD...p2s/<이름> -- <파일>`. 지킬 부분이 없거나 "파일 전체"면 바뀌어도) 합치지 않고 알린다.
+3. `git diff --name-only HEAD...p2s/<이름>` 에 복사본 HANDOFF.md 의 scope 밖 파일이 있거나, protect 파일의 지킬 부분이 적힌 것과 달라졌으면(`git diff HEAD...p2s/<이름> -- <파일>`. 지킬 부분이 없거나 "파일 전체"면 바뀌어도) 합치지 않고 알린다.
 4. 원래 폴더에 커밋 안 된 변경이 있으면(HANDOFF.md 는 빼고 본다) 묻고 답을 기다린다. 좋다고 하면 `git p2s commit "p2s 합치기 전 기록"`. 싫다고 하면 합치지 않는다. stash, reset, checkout, restore, clean 으로 치우지 않는다.
 5. `git branch --show-current` 가 비어 있으면 멈추고 알린다. 아니면 `git merge --no-ff p2s/<이름>`. `Author identity unknown` 이 나왔을 때만 설정은 바꾸지 말고 `git -c user.name=p2s -c user.email=p2s@local` 로 다시 한다.
 6. 충돌이 나면 양쪽이 만든 것을 모두 살린다. 충돌 난 파일만 고친다. 관련 테스트로 푼 것을 확인하고 `git add <푼 파일>`, `git commit --no-edit`.
 7. 양쪽의 뜻이 부딪쳐 둘 다 살릴 수 없으면 `git merge --abort` 하고 무엇이 부딪치는지 알린다. 정리하지 않는다.
 8. 합친 뒤 테스트를 돌린다. 실패하는 테스트, 문서와 어긋나 보이는 코드는 고치지도 되돌리지도 않고 '확인 필요'로 알린다. 복사본 HANDOFF.md 의 `check:` 는 해 볼 수 있으면 해 본다.
 9. 원래 폴더에 HANDOFF.md 가 있으면 합친 일을 `done:` 한 줄로 더한다. 다른 줄은 고치지 않는다.
-10. 합치기가 커밋으로 끝난 뒤에만 정리한다. 먼저 `git p2s take <복사본>` 으로 결정, 보호, `check:`, 사용자 수정을 가져온다(원래 폴더의 HANDOFF.md 에 적힌다. 8번에서 해 본 check 는 지운다). `git -C <복사본> status --short --ignored` 에 HANDOFF.md, 캐시(`__pycache__` 등), `.p2s/`, 복사한 스킬 말고 남은 것이 있으면 지우지 않고 알린다. 없으면 `git worktree remove --force <복사본>`, `git branch -d p2s/<이름>`. git 이 거절하면 그대로 두고 알린다.
+10. 합치기가 커밋으로 끝난 뒤에만 정리한다. 먼저 `git p2s take <복사본>` 으로 결정, 보호, 남은 `todo:`, `check:`, 사용자 수정을 가져온다(원래 폴더의 HANDOFF.md 에 적힌다. 8번에서 해 본 check 는 지운다). `git -C <복사본> status --short --ignored` 에 HANDOFF.md, 캐시(`__pycache__` 등), `.p2s/`, 복사한 스킬 말고 남은 것이 있으면 지우지 않고 알린다. 없으면 `git worktree remove --force <복사본>`, `git branch -d p2s/<이름>`. git 이 거절하면 그대로 두고 알린다.
 11. 무엇을 합쳤는지, 겹쳐서 푼 곳, 테스트 결과, 보호 중인 것(`git p2s take` 가 옮긴 것까지)을 알린다. 남은 `check:` 는 '아직 아무도 해 보지 않은 것'으로 맨 먼저 알리고 어떻게 해 보면 되는지 적는다.
 
 ## 그 밖의 말

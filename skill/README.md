@@ -88,6 +88,7 @@ scope: report.py test_report.py
 protect: grade.py | 사용자가 직접 고침. 평균은 버림 | 11-22
 stale: README.md test_grade.py
 ask: README 를 지금 고칠지
+check: 실제 성적 파일로 돌려 보지 않음
 ```
 
 사람이 읽기 좋게 쓴 글이 아니라 에이전트끼리 읽는 줄이다. 내용이 궁금하면 "지금 상태 설명해 줘"라고 하면 된다.

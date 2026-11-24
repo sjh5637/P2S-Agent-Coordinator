@@ -113,7 +113,7 @@
 
 ## 다음에 할 일 (차례대로)
 
-0. 다음 시험: 3D 계산기(`experiments/calc-3d/PLAN.md`, 사용자 과제 11-24). 여러 저렴한 모델, 상황 18가지, Claude 혼자 판과 견줘 토큰과 실효성을 본다. 사용자가 시작하라고 하면 한다.
+0. 3D 계산기 시험 판 A(Claude 혼자)·B2(p2s, 저렴한 모델만) 끝(`experiments/calc-3d/RESULTS.md`). Claude 0, 고장 0 대 0, 사람 수정은 B2 가 더 지킴. 그러나 p2s 몫 43%(이어달리기 23%, 나누기·합치기 20%)로 시작 전에 정한 35% 를 넘음. 사용자는 실효성이 없으면 이어달리기만 남기고 동시작업은 빼서 나중에 연구해도 좋다고 함(11-24). 추천: 동시작업을 빼고, 이어달리기 명령을 시작·마침 두 번으로 묶어 줄이기. **사용자 답을 기다림.**
 
 1. ④ 1단계(코드만)는 끝남(`experiments/user-edit/RESULTS.md`: B2b 임시 색인 스냅샷 8/8, '답을 시작할 때 찾기'가 필요). 2단계(에이전트 재현)도 끝남: B2b·A 각 Claude 2/2·DeepSeek 2/2, 수정 없을 때 잘못 잡음 0, C·E 는 놓침. 실제 비용 Claude 약 1.01M(턴마다 대화 크기 합), DeepSeek 입력 212k·캐시 3.21M. 사용자와 2차 실험(`experiments/user-edit/PLAN2.md`: git 협업 / 복사본만 커밋 / B2b 글 / B2b 스크립트)을 정함. 1단계(코드만)와 실제 에이전트 시험을 거쳐 방식 4(스크립트 `p2s-snap.sh`, `git p2s find/record/clear`)로 정함(사용자 결정 11-23): git 협업(1a)은 같은 상황에서 놓쳤고 사용자 폴더 가지를 바꿔 둠, 방식 4는 '기록할 때 다음 답은 find 부터라고 알려 주기'를 넣은 뒤 Claude 3/3·DeepSeek 1/1. 가지 `p2s/snap` 에 스킬 반영·확인을 끝내고 main 에 합침(사용자 결정 11-23). 스킬 복사본 두 곳(`.claude/skills/`, `p2s-calc-trial`)도 `p2s-snap.sh` 까지 맞춤. 앞서 적은 'Claude 약 1.01M'은 마지막 대화 크기만 더한 값이라 작다. 실제로는 캐시 읽기 4.37M·쓰기 366k·출력 40k.
 2. 지난 기록 관리: 시험 세 번 끝(`experiments/records/RESULTS.md`). 사용자 결정 11-23: 결정과 까닭만 저장, 5줄 넘으면 옮김. `p2s/records`·`p2s/codex` 로 만들고 여섯 세션 시험과 Codex 이어받기까지 끝내 main 에 합침(11-23). 기록은 `.p2s/` 에 둔다(Codex 가 `.git` 쓰기를 막음). 프로젝트 설치(`npx skills`, `-g` 없이)는 `p2s/project-install` 로 main 에 합침. 시험 때 주의: `opencode run` 은 cwd 가 아니라 `PWD` 를 따라간다(첫 시험이 실제 저장소에서 돌았다).

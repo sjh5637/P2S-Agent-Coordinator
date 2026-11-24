@@ -34,7 +34,8 @@ class SkillFilesTest(unittest.TestCase):
         # 대화가 끊긴 뒤 넘기기 시험(experiments/clear): 기억이 없으면 먼저 묻기로 8500B.
         # 손수정 놓침 시험(experiments/user-edit): git p2s 로 찾기·기록을 넣느라 9200B.
         # 지난 기록(experiments/records): git p2s note·log 를 넣느라 10500B.
-        self.assertLessEqual(size("relay.md"), 10500)
+        # 계산기 실전 시험(experiments/calc-real) P1: 해 보지 않은 것(check)을 넣느라 11100B.
+        self.assertLessEqual(size("relay.md"), 11100)
 
     def test_sender_asks_when_memory_lost(self):
         # /clear 뒤 넘기기 0/4: Claude 2/2 가 앞 세션의 파일 전부를 "파일 전체" 보호해 다음 일을 막았고,
@@ -47,13 +48,15 @@ class SkillFilesTest(unittest.TestCase):
         # relay 시작 지시문(5줄)을 내 받는 쪽이 폴더 밖에 파일을 만들었다
         text = (SKILL / "relay.md").read_text(encoding="utf-8")
         self.assertRegex(text, r"`p2s/`.{0,60}이미 고친 파일.{0,20}scope")
-        self.assertRegex(text, r"`p2s/`.{0,160}apart\.md 를 읽고 그 시작 지시문")
+        # P6: apart.md 를 읽으라고 적어 두어도 relay 것을 냈다(user-edit 3/8, calc-real 1/1). git p2s clear 가 바꿀 줄을 준다
+        self.assertRegex(text, r"(?m)^8\. .*`git p2s clear` 가 복사본이라고 하면 나온 첫 줄과 7번을")
 
     def test_apart_copies_ignored_skill_and_all_stages(self):
         # ①⑤: .claude/ 가 git 밖이라 복사본에 스킬이 없어 "넘길게"가 멈췄고, 넣어 준 스킬 때문에 정리를 못 했다
         # ⑦: 두 단계 일(Claude 다음 OpenCode) 중 첫 단계만 todo 에 적었다
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
-        self.assertRegex(text, r"스킬.{0,40}git 밖.{0,60}복사본의 같은 자리")
+        # P5: 조정이 .claude/skills 에만 복사해 Codex 가 스킬 없이 넘겼다. 스크립트가 모든 자리에 넣는다
+        self.assertRegex(text, r"(?m)^5\. .*`git -C <복사본> p2s setup`.{0,60}스킬")
         self.assertRegex(text, r"(?m)^10\. .*복사한 스킬")
         self.assertRegex(text, r"(?m)^4\. .*여러 단계.{0,40}todo")
 
@@ -119,6 +122,32 @@ class SkillFilesTest(unittest.TestCase):
         self.assertEqual(problems(block), [])
         self.assertTrue(parse(block)["protect"])
 
+    def test_unchecked_work_is_handed_over(self):
+        # calc-real P1: 1단계가 "브라우저에서 못 눌러 봤다"고 말만 하고 done 에 "28개 통과"만 적었다.
+        # 공학용 버튼 14개가 눌러도 안 되는 것을 뒤의 두 에이전트와 조정이 다 놓쳤다
+        relay = (SKILL / "relay.md").read_text(encoding="utf-8")
+        apart = (SKILL / "apart.md").read_text(encoding="utf-8")
+        for block in (start_prompt_block(), apart):
+            self.assertRegex(block, r"(?m)^1\. .*해 보지 않은 것은 `check:` 로.*테스트 통과는 해 본 것이 아니다.*`check: 없음`.*'안 됨'")
+        self.assertRegex(relay, r"(?m)^- `check:` ")
+        self.assertRegex(relay, r"(?m)^5\. 이미 있던 .*`check:`")
+        self.assertRegex(relay, r"(?m)^7\. .*모두 `check:` 에 적는다")
+        self.assertRegex(apart, r"(?m)^11\. .*남은 `check:` 는 '아직 아무도 해 보지 않은 것'으로 맨 먼저 알리")
+
+    def test_guards_survive_the_merge_and_author_is_the_users(self):
+        # P3: 복사본을 지우며 protect 가 사라졌다. P8: 설정이 있는데도 p2s 이름으로 커밋했다(글의 우회 명령을 먼저 씀)
+        apart = (SKILL / "apart.md").read_text(encoding="utf-8")
+        self.assertRegex(apart, r"(?m)^10\. .*`git p2s take <복사본>` 으로 결정, 보호")
+        self.assertNotIn("git commit -m", apart)
+        for line in apart.splitlines():
+            if "user.name=p2s" in line:
+                self.assertIn("`Author identity unknown` 이 나왔을 때만", line)
+
+    def test_next_task_is_todo_not_a_decision(self):
+        # P7: "OpenCode Go 가 2단계를 할 거야"(Codex), "시킬 일은 아직 없다"(GLM 2/3)를 결정으로 적었다
+        relay = (SKILL / "relay.md").read_text(encoding="utf-8")
+        self.assertRegex(relay, r"(?m)^3\. .*다음에 누가 무엇을 할지\(`todo:` 다\)도 적지 않는다")
+
     def test_start_prompt_has_the_five_rules(self):
         block = start_prompt_block()
         for word in ("todo", "scope", "protect", "확인 필요", "ask"):
@@ -148,8 +177,8 @@ class SkillFilesTest(unittest.TestCase):
         self.assertRegex(relay, r"(?m)^2\. `git p2s find`.*사용자 것이다")
         self.assertRegex(relay, r"(?m)^7\. .*`git p2s clear`")
         apart = (SKILL / "apart.md").read_text(encoding="utf-8")
-        self.assertRegex(apart, r"(?m)^5\. .*p2s-snap\.sh'\" s setup")
-        self.assertRegex(apart, r"(?m)^2\. `git -C <복사본> p2s find`")
+        self.assertRegex(apart, r"(?m)^명령은.*p2s-snap\.sh'\" s setup")
+        self.assertRegex(apart, r"(?m)^2\. 원래 폴더에서 `git p2s find`, 복사본에서 `git -C <복사본> p2s find`")
         self.assertTrue((SKILL / "p2s-snap.sh").exists())
         self.assertNotIn(b"\r\n", (SKILL / "p2s-snap.sh").read_bytes())
 
@@ -188,11 +217,11 @@ class SkillFilesTest(unittest.TestCase):
         # 6000B 에서 계산기 시험(2026-11-23) 고침(done 표시, 지킬 부분, 읽지 않기, 합칠 때 지킬 부분 확인)으로 6500B.
         # e2e 결과(복사본 만들기 전 커밋을 묻기, 복사본을 못 찾으면 멈추기, 멈춘 이유를 ask 로)로 7000B.
         # 같은 시험: 시작 지시문에 git p2s 규칙(6번)을 넣느라 7500B.
-        # 지난 기록(experiments/records): 8200B.
-        self.assertLessEqual(size("apart.md"), 8200)
+        # 지난 기록(experiments/records): 8200B. 계산기 실전 시험(check, take 로 옮기기): 8800B.
+        self.assertLessEqual(size("apart.md"), 8800)
         text = (SKILL / "apart.md").read_text(encoding="utf-8")
         for word in ("git worktree add -b p2s/", "git merge --no-ff", "git merge --abort", "git worktree remove",
-                     "git branch -d", "stash", ":(exclude)HANDOFF.md"):
+                     "git branch -d", "stash", "git p2s commit", "git p2s take"):
             self.assertIn(word, text)
 
     def test_apart_closes_the_review_holes(self):

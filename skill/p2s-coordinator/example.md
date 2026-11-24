@@ -11,4 +11,5 @@ scope: report.py test_report.py
 protect: grade.py | 사용자가 직접 고침. 평균은 버림, 빈 목록은 0, 89.5 이상 A | 11-22
 stale: README.md test_grade.py
 ask: README 를 지금 고칠지 나중에 고칠지
+check: 실제 성적 파일로 돌려 보지 않음
 ```

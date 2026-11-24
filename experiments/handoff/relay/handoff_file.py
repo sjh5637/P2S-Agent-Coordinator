@@ -2,7 +2,7 @@
 
 import re
 
-KINDS = ("mode", "done", "todo", "scope", "protect", "stale", "ask")
+KINDS = ("mode", "done", "todo", "scope", "protect", "stale", "ask", "check")
 MAX_LINES = 60
 MAX_BYTES = 4096
 MAX_DONE = 5
@@ -25,7 +25,7 @@ def guard_lines(text):
 
 
 def parse(text):
-    """종류마다 내용 목록. 일곱 종류가 아닌 줄은 'other' 에 원문 그대로."""
+    """종류마다 내용 목록. 여덟 종류가 아닌 줄은 'other' 에 원문 그대로."""
     out = {kind: [] for kind in KINDS}
     out["other"] = []
     for raw in text.splitlines():

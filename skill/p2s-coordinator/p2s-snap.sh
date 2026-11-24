@@ -1,18 +1,19 @@
 #!/bin/sh
 # p2s-snap: 사용자가 손으로 고친 것 찾기, 지난 결정 적고 찾기. 어느 셸에서든 git 이 함께 주는 sh 로 돈다.
 #   처음 한 번:  git -c "alias.s=!sh '<스킬 폴더>/p2s-snap.sh'" s setup
-#   그 뒤:       git p2s find|record|user|clear|note|log|take|commit
-# setup  = 이 스크립트를 .git 안에 복사하고 이 저장소에 git p2s 를 만든다(커밋·가지·작업 파일은 건드리지 않는다). 복사본에서 하면 스킬도 넣는다
+#   그 뒤:       git p2s start|finish|find|record|user|clear|note|log
+# 에이전트는 명령을 부를 때마다 대화 전체를 다시 읽는다. 그래서 시작과 마침을 한 번씩으로 묶었다
+# start  = git p2s start [할 일의 낱말]  find + HANDOFF.md(todo 에 번호) + 지난 결정 + git status 를 한 번에 보여 준다
+# finish = git p2s finish <todo 번호> "<한 일>" "<해 보지 않은 것>"  그 todo 를 done 으로 바꾸고 check 를 적고 record 까지 한다
+# setup  = 이 스크립트를 .git 안에 복사하고 이 저장소에 git p2s 를 만든다(커밋·가지·작업 파일은 건드리지 않는다)
 # find   = 지난 기록 뒤 바뀐 것(HANDOFF.md 빼고)을 사용자 것으로 모아 두고, 모은 것을 지금 파일과 견줘 보여 준 뒤 새로 기록
 # record = 지금 상태를 기록. 이번 답에서 바뀐 작은 곳을 보여 준다. find 를 건너뛰었으면 그 사이 바뀐 것을 '확인 안 된 변경'으로 남기고 알린다
 # user   = git p2s user <파일> "<그 줄의 글>"  이번 답에서 바뀐 것 가운데 내가 쓰지 않은 줄을 사용자 것으로 옮긴다
-# clear  = 모은 것을 비움(넘겨서 protect 에 적은 뒤). 그 사이 새로 적은 결정을 보여 준다. 복사본이면 시작 지시문에 넣을 줄도 알려 준다
+# clear  = 모은 것을 비움(넘겨서 protect 에 적은 뒤). 그 사이 새로 적은 결정을 보여 준다
 # note   = git p2s note "주제: 정한 것. 까닭: …"  사용자가 정한 것을 지난 기록에 한 줄 더한다
 # log    = git p2s log <낱말> <낱말>  지난 기록에서 드문 낱말이 맞은 줄부터 8줄과 주제 목록(결정이 20개 이하면 결정을 모두). --all 이면 모두
-# take   = git p2s take <복사본>  합친 뒤, 복사본의 결정·보호·확인 안 한 것·사용자 수정을 이 폴더로 가져온다
-# commit = git p2s commit "<메시지>"  HANDOFF.md 만 빼고 커밋한다. 비밀 파일이 있으면 커밋하지 않는다. 작성자는 사용자 설정을 쓴다
-# HANDOFF.md 의 done 은 5줄을 넘거나 지워지면 find·record·clear 가 지난 기록으로 옮긴다
-# 기록은 프로젝트의 .p2s/ 에 둔다. 스스로 git 에서 빠진다. .git 에는 setup·commit 말고는 쓰지 않는다(Codex 샌드박스가 막는다)
+# HANDOFF.md 의 done 은 5줄을 넘거나 지워지면 지난 기록으로 옮긴다(user·note·log 말고 모두)
+# 기록은 프로젝트의 .p2s/ 에 둔다. 스스로 git 에서 빠진다. .git 에는 setup 말고는 쓰지 않는다(Codex 샌드박스가 막는다)
 set -e
 c=$(git rev-parse --git-common-dir)
 if [ "$1" = setup ]; then
@@ -27,18 +28,6 @@ if [ "$1" = setup ]; then
     echo "git p2s 는 이미 있다(.git 에 쓸 수 없어 새로 만들지 않음)"
   else
     echo "git p2s 를 만들지 못했다(.git 에 쓸 수 없음). 'git p2s' 대신 이렇게 부른다: git -c \"alias.p2s=!sh '$0'\" p2s find"
-  fi
-  # 복사본(worktree)에는 git 밖에 있는 것이 없다. 원래 폴더에 설치한 이 스킬을 같은 자리에 넣는다(바로가기는 풀어서)
-  o=$(cd "$c/.." && pwd)
-  if [ "$o" != "$(pwd)" ]; then
-    for d in "$o"/.[!.]*/skills/p2s-coordinator "$o"/*/skills/p2s-coordinator; do
-      r=${d#"$o"/}
-      if [ -f "$d/SKILL.md" ] && [ ! -e "$r" ]; then
-        mkdir -p "$(dirname "$r")"
-        cp -RL "$d" "$r"
-        echo "복사본에 스킬을 넣음: $r"
-      fi
-    done
   fi
   exit 0
 fi
@@ -55,16 +44,33 @@ v=$s/snap
 today=$(date +%Y-%m-%d)
 # 에이전트는 `git p2s record | head -5` 처럼 부른다. 출력이 끊겨도 기록은 끝까지 하도록 다 한 뒤에 한꺼번에 보여 준다
 case "$1" in
-  find|record|user|clear|take)
+  start|finish|find|record|user|clear)
     exec 3>&1 > "$s/out"
     trap 'exec >&3; cat "$s/out"; rm -f "$s/out"' EXIT ;;
 esac
-# 복사본(worktree)이면 원래 폴더의 기록도 함께 본다
-top=$(cd "$c/.." && pwd)
-if [ "$top" = "$(pwd)" ]; then l0=""; else l0="$top/$s/log.md"; fi
-all_log() {
-  if [ -n "$l0" ] && [ -s "$l0" ]; then cat "$l0"; fi
-  if [ -s "$l" ]; then cat "$l"; fi
+all_log() { if [ -s "$l" ]; then cat "$l"; fi; }
+contact() { printf '%s\n' "$1" | grep -qE '[0-9]{2,4}-[0-9]{3,4}-[0-9]{4}|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]'; }
+flat() { printf '%s' "$1" | tr '\r\n\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//'; }
+todos() { tr -d '\r' < HANDOFF.md | awk '/^todo: / { sub(/^todo: /, "todo[" ++n "]: ") } '"$1"; }
+# 지난 결정 찾기. 낱말이 맞은 줄 8개와 주제 목록(결정이 20개 이하면 결정을 모두)
+show_log() {
+  all_log | P2S_Q=$(printf '%s ' "$@" | tr '_/,.()' '      ') awk '
+    BEGIN { n = split(tolower(ENVIRON["P2S_Q"]), w, " ") }
+    { sub(/\r$/, ""); sub(/ \[(claude|opencode|codex) [^]]*\]$/, ""); line[NR] = $0; low = tolower($0)
+      p = index($0, ": ")
+      if (p > 14 && substr($0, 14, length("(한 일)")) != "(한 일)") { t = substr($0, 14, p - 14); if (t in at) name[at[t]] = ""; at[t] = NR; name[NR] = t; dec[NR] = 1; nd++ }
+      for (i = 1; i <= n; i++) if (index(low, w[i])) { hit[NR, i] = 1; df[i]++ } }
+    END {
+      for (r = 1; r <= NR; r++) { s = 0; for (i = 1; i <= n; i++) if ((r, i) in hit) s += 1 / df[i]; if (s > 0) { m++; sc[r] = s } }
+      for (k = 0; k < 8 && k < m; k++) { b = 0; for (r = 1; r <= NR; r++) if ((r in sc) && !(r in use) && (!b || sc[r] >= sc[b])) b = r; use[b] = 1 }
+      if (nd <= 20) { for (r = 1; r <= NR; r++) if (dec[r]) use[r] = 1 }
+      if (n && !m) print "맞는 기록 없음"
+      if (m > 8) print "(" m "줄 가운데 관련 높은 8줄)"
+      for (r = 1; r <= NR; r++) if (r in use) print line[r]
+      if (nd > 20) for (r = NR; r >= 1 && cnt < 100; r--) if (name[r] != "") { cnt++; topics = name[r] (topics ? ", " topics : "") }
+      if (topics) print "기록에 있는 주제: " topics
+      print "(" (nd > 20 ? "주제 이름으로 다시 찾을 수 있다. " : "") "같은 것을 말하면 뒤 줄이 앞 줄을 바꾼 것이다)"
+    }'
 }
 
 case "$1" in
@@ -75,7 +81,7 @@ case "$1" in
       ?*:\ ?*) ;;
       *) echo '적지 않음. 주제를 앞에 쓴다: git p2s note "주제: 정한 것. 까닭: …"'; exit 0 ;;
     esac
-    if printf '%s\n' "$t" | grep -qE '[0-9]{2,4}-[0-9]{3,4}-[0-9]{4}|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]'; then
+    if contact "$t"; then
       echo "적지 않음. 연락처로 보이는 것이 있다. 빼고 다시 적는다."; exit 0
     fi
     if printf '%s\n' "${t%%: *}" | grep -qE '인계|넘기기|할 일|다음 ?(일|단계)$|^todo$'; then
@@ -90,70 +96,57 @@ case "$1" in
     printf '%s\n' "- $t" >> "$n"
     echo "적음: $t"
     exit 0 ;;
-  take)
-    k=0
-    if [ -s "$2/$s/log.md" ]; then
-      while IFS= read -r x; do
-        if [ -n "$x" ] && ! grep -qxF -- "$x" "$l" 2>/dev/null; then
-          printf '%s\n' "$x" >> "$l"
-          case "$x" in *"(한 일) "*) ;; *) printf '%s\n' "- ${x#- ???????????}" >> "$n" ;; esac
-          k=$((k + 1))
-        fi
-      done < "$2/$s/log.md"
-    fi
-    echo "복사본의 기록 ${k}개를 가져옴"
-    # 남은 일, 지킬 것, 확인 안 한 것은 복사본을 지우면 사라진다. 원래 폴더의 HANDOFF.md 에 없는 줄만 더한다
-    if [ -f "$2/HANDOFF.md" ]; then
-      x=$(tr -d '\r' < "$2/HANDOFF.md" | awk -v mine=HANDOFF.md '
-        BEGIN { while ((getline x < mine) > 0) { sub(/\r$/, "", x); has[x] = 1; if (x ~ /^scope: /) scope = 1 } }
-        /^todo: / && !($0 in has) { todo = 1; print }
-        /^scope: / && todo && !scope
-        /^(protect|stale|ask|check): / && !/^check: *없음/ && !($0 in has)')
-      if [ -n "$x" ]; then
-        if [ ! -f HANDOFF.md ]; then echo 'mode: work' > HANDOFF.md; fi
-        if [ -n "$(tail -c 1 HANDOFF.md)" ]; then echo >> HANDOFF.md; fi
-        printf '%s\n' "$x" >> HANDOFF.md
-        echo "HANDOFF.md 에 옮겨 적음(check 는 아직 아무도 해 보지 않은 것):"
-        printf '%s\n' "$x"
-      fi
-    fi ;;
-  commit)
-    if [ -z "$2" ]; then echo '커밋하지 않음. 메시지를 적는다: git p2s commit "…"'; exit 0; fi
-    if [ -n "$(git ls-files -u)" ]; then echo "커밋하지 않음. 충돌이 난 파일이 남아 있다."; exit 0; fi
-    x=$({ git -c core.quotepath=off ls-files -mo --exclude-standard; git -c core.quotepath=off diff --cached --name-only; } | sort -u |
-      grep -iE '(^|/)(\.env[^/]*|[^/]*\.(pem|key|p12|pfx)|id_rsa[^/]*|[^/]*credentials[^/]*|[^/]*(service-account|firebase-adminsdk)[^/]*\.json|google-services\.json|token\.json)$' || true)
-    if [ -n "$x" ]; then echo "커밋하지 않음. 비밀 파일로 보이는 것이 있다(사용자에게 알린다):"; printf '%s\n' "$x"; exit 0; fi
-    git add -A -- . ':(exclude)HANDOFF.md' ':(exclude)skills-lock.json'
-    if git diff --cached --quiet; then echo "커밋할 것 없음"; exit 0; fi
-    if git var GIT_COMMITTER_IDENT > /dev/null 2>&1; then git commit -q -m "$2"
-    else git -c user.name=p2s -c user.email=p2s@local commit -q -m "$2"; fi
-    git log -1 --format='커밋함: %h %s (작성자 %an)'
-    exit 0 ;;
   log)
     shift
     if [ -z "$(all_log | head -n 1)" ]; then echo "지난 기록 없음"; exit 0; fi
     if [ "$1" = --all ]; then all_log; exit 0; fi
-    all_log | P2S_Q=$(printf '%s ' "$@" | tr '_/,.()' '      ') awk '
-      BEGIN { n = split(tolower(ENVIRON["P2S_Q"]), w, " ") }
-      { sub(/\r$/, ""); sub(/ \[(claude|opencode|codex) [^]]*\]$/, ""); line[NR] = $0; low = tolower($0)
-        p = index($0, ": ")
-        if (p > 14 && substr($0, 14, length("(한 일)")) != "(한 일)") { t = substr($0, 14, p - 14); if (t in at) name[at[t]] = ""; at[t] = NR; name[NR] = t; dec[NR] = 1; nd++ }
-        for (i = 1; i <= n; i++) if (index(low, w[i])) { hit[NR, i] = 1; df[i]++ } }
-      END {
-        for (r = 1; r <= NR; r++) { s = 0; for (i = 1; i <= n; i++) if ((r, i) in hit) s += 1 / df[i]; if (s > 0) { m++; sc[r] = s } }
-        for (k = 0; k < 8 && k < m; k++) { b = 0; for (r = 1; r <= NR; r++) if ((r in sc) && !(r in use) && (!b || sc[r] >= sc[b])) b = r; use[b] = 1 }
-        if (nd <= 20) { for (r = 1; r <= NR; r++) if (dec[r]) use[r] = 1 }
-        if (n && !m) print "맞는 기록 없음"
-        if (m > 8) print "(" m "줄 가운데 관련 높은 8줄)"
-        for (r = 1; r <= NR; r++) if (r in use) print line[r]
-        if (nd > 20) for (r = NR; r >= 1 && cnt < 100; r--) if (name[r] != "") { cnt++; topics = name[r] (topics ? ", " topics : "") }
-        if (topics) print "기록에 있는 주제: " topics
-        print "(" (nd > 20 ? "주제 이름으로 다시 찾을 수 있다. " : "") "같은 것을 말하면 뒤 줄이 앞 줄을 바꾼 것이다)"
-      }'
+    show_log "$@"
     exit 0 ;;
-  find|record|user|clear) ;;
-  *) echo "usage: git p2s setup|find|record|user|clear|note|log|take|commit" >&2; exit 2 ;;
+  start|finish|find|record|user|clear) ;;
+  *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log" >&2; exit 2 ;;
 esac
+
+# finish: todo 를 done 으로 바꾸고 check 를 적은 뒤 record 로 이어 간다
+fin=
+if [ "$1" = finish ]; then
+  x=$(flat "$3")
+  y=$(flat "$4")
+  if contact "$x $y"; then echo "하지 않음. 연락처로 보이는 것이 있다. 빼고 다시 한다."; exit 0; fi
+  if [ -f HANDOFF.md ] && [ -n "$2" ] && [ -n "$x" ] && [ -n "$y" ] &&
+     tr -d '\r' < HANDOFF.md | P2S_N=$2 P2S_D=$x P2S_C=$y P2S_E=$(tr -cd '\r' < HANDOFF.md | head -c 1) awk -v BINMODE=3 '
+       BEGIN {
+         e = ENVIRON["P2S_E"]
+         if (ENVIRON["P2S_N"] != "-") { n = split(ENVIRON["P2S_N"], a, ","); for (i = 1; i <= n; i++) { if (a[i] !~ /^[0-9]+$/) bad = 1; want[a[i] + 0] = 1 } }
+       }
+       { line[++k] = $0 }
+       /^todo: / && (++t in want) { drop[k] = 1; hit++ }
+       /^done: / { last = k }
+       /^mode: / && !head { head = k }
+       /^check:/ { if ($0 ~ /^check: *없음/) none[k] = 1; else real = 1 }
+       END {
+         if (bad || hit + 0 != n + 0) exit 3
+         at = last ? last : head
+         if (!at) printf "done: %s%s\n", ENVIRON["P2S_D"], e
+         for (i = 1; i <= k; i++) {
+           if (!(i in drop) && !(i in none)) printf "%s%s\n", line[i], e
+           if (i == at) printf "done: %s%s\n", ENVIRON["P2S_D"], e
+         }
+         if (ENVIRON["P2S_C"] != "없음") printf "check: %s%s\n", ENVIRON["P2S_C"], e
+         else if (!real) printf "check: 없음%s\n", e
+       }' > "$h.tmp"; then
+    cat "$h.tmp" > HANDOFF.md
+    rm -f "$h.tmp"
+    fin=1
+    set -- record
+  else
+    rm -f "$h.tmp"
+    echo '하지 않음. git p2s finish <todo 번호. 여럿이면 1,2 / todo 에 없던 일이면 -> "<한 일>" "<해 보지 않은 것. 다 해 봤으면 없음>"'
+    if [ -f HANDOFF.md ]; then todos '/^todo/'; else echo "HANDOFF.md 없음"; fi
+    exit 0
+  fi
+fi
+st=
+if [ "$1" = start ]; then st=$(git -c core.quotepath=off status --short | head -n 30); fi
 
 # 끝낸 일이 있는데 확인 안 한 것(check)을 적지 않았으면 알린다
 nocheck=
@@ -166,7 +159,7 @@ if [ -f HANDOFF.md ]; then
   if [ -n "$x" ] && { [ -z "$check" ] || { [ "$1" = record ] && [ "$check" = "$(cat "$h.check" 2>/dev/null)" ]; }; }; then nocheck=1; fi
 fi
 say_check() {
-  if [ -n "$nocheck" ]; then
+  if [ -n "$nocheck" ] && [ -z "$fin" ]; then
     echo "!! 끝낸 일(done)이 있는데 HANDOFF.md 에 그 일의 check: 를 적지 않았다. 그 일에서 사람이 쓰는 대로(화면에서 누르기, 실행하기) 해 보지 않은 것을 check: 로 적는다. 테스트 통과는 해 본 것이 아니다. 다 해 봤으면 check: 없음"
   fi
 }
@@ -205,14 +198,6 @@ mkdir -p "$s/objects"
 if [ "$1" = clear ]; then
   rm -f "$u" "$q"
   say_check
-  if [ -n "$l0" ]; then
-    case "$(git symbolic-ref -q --short HEAD)" in
-      p2s/*)
-        echo "여기는 따로 시킨 복사본이다. 시작 지시문의 첫 줄을 아래 첫 줄로 바꾸고 맨 끝에 7번을 더해서 내놓는다:"
-        echo "$here 폴더에서 일해 줘. 그 폴더의 HANDOFF.md 를 읽고 시작한다."
-        echo "7. 이 폴더 밖의 파일은 읽거나 고치지 않는다. 커밋하지 않는다. 필요한 것이 이 폴더에 없으면 다른 데서 가져오지 말고 멈추고 알린다. 이 폴더를 못 찾으면 다른 폴더의 HANDOFF.md 로 대신하지 않고 멈춘다." ;;
-    esac
-  fi
   if [ -s "$n" ]; then echo "새로 적은 결정 $(wc -l < "$n" | tr -d ' ')개(사용자에게 보여 준다):"; cat "$n"; rm -f "$n"; fi
   # 쌓인 파일 내용을 비우고 지금 상태만 다시 기록한다(그 사이 바뀐 것이 있으면 다음으로 미룬다)
   if [ -s "$v" ] && [ "$(find "$s/objects" -type f | wc -l)" -gt "$(git config p2s.maxobjects || echo 2000)" ]; then
@@ -322,17 +307,27 @@ t=$(git write-tree)
 have=0
 if [ -s "$v" ] && git cat-file -e "$(cat "$v")" 2>/dev/null; then have=1; fi
 case "$1" in
-  find)
+  find|start)
+    if [ "$1" = start ]; then
+      if [ -f HANDOFF.md ]; then echo "== HANDOFF.md (todo 번호는 finish 에 쓴다) =="; todos 1; else echo "HANDOFF.md 없음"; fi
+    fi
     # 앞의 find 뒤에 record 가 없었으면(같은 답에서 또 불렀거나 고치지 않은 답 뒤) 누가 고쳤는지 모른다. 사용자 것으로 단정하지 않는다
     if [ $have = 1 ] && [ -f "$m" ]; then changed "$(cat "$v")" "$t" >> "$q"; fi
     if [ $have = 1 ] && [ ! -f "$m" ]; then changed "$(cat "$v")" "$t"; fi | settle "$u" "== 사용자가 고친 것 =="
     if [ -s "$q" ]; then settle "$q" "" 1 < /dev/null; fi
     if [ -s "$q" ]; then
-      echo "== 확인 안 된 변경(find 와 record 사이가 아닌 때 바뀐 것). 내가 한 것이 아니면 사용자 것이다. \`git p2s user <파일> \"<그 줄의 글>\"\` 로 남긴다 =="
+      echo "== 확인 안 된 변경(마침 없이 바뀐 것: 앞 에이전트가 하다 끊겼거나, 사용자가 고쳤거나, 내가 이번 답에서 고친 것). 되돌리지 않는다. 누구 것인지 더 파 보지 않는다. 하다 만 일이면 이어서 하고, 사용자가 고친 것이 분명하면 \`git p2s user <파일> \"<그 줄의 글>\"\` 로 남긴다 =="
       brief < "$q"
     fi
-    k=$(all_log | wc -l | tr -d ' ')
-    if [ "$k" -gt 0 ]; then echo "지난 기록 ${k}개: 일을 시작하기 전에 \`git p2s log <할 일의 낱말> <낱말>\` 로 관련된 옛 결정을 본다."; fi
+    if [ "$1" = start ]; then
+      if [ -n "$st" ]; then echo "== git status =="; printf '%s\n' "$st"; fi
+      shift
+      if [ -n "$(all_log | head -n 1)" ]; then echo "== 지난 결정(따른다) =="; show_log "$@"; fi
+    else
+      k=$(all_log | wc -l | tr -d ' ')
+      if [ "$k" -gt 0 ]; then echo "지난 기록 ${k}개: 새 일이면 \`git p2s log <할 일의 낱말> <낱말>\` 로 관련된 옛 결정을 본다."; fi
+    fi
+    rm -f "$s/fin"
     if [ ! -f "$m" ]; then
       if [ -s "$s/before" ]; then cp "$s/before" "$s/before0"; fi
       echo "$t" > "$s/before"
@@ -346,7 +341,10 @@ case "$1" in
       if [ ! -f "$m" ] || [ -z "$o" ] || ! git cat-file -e "$o" 2>/dev/null; then o=$(cat "$v"); fi
       changed "$o" "$t" > "$s/batch"
       if [ -s "$s/batch" ]; then
-        if [ ! -f "$m" ]; then
+        if [ ! -f "$m" ] && [ -f "$s/fin" ]; then
+          # 같은 답에서 todo 를 하나씩 마친 것으로 본다
+          echo "앞의 finish 뒤에 바뀐 것이다. 새 답인데 find 를 하지 않았다면 사용자가 고친 것도 섞여 있다."
+        elif [ ! -f "$m" ]; then
           cat "$s/batch" >> "$q"
           echo "!! 이번 답을 시작할 때 find 를 하지 않았다. 아래에는 그 전에 사용자가 고친 것도 있다."
         fi
@@ -356,6 +354,12 @@ case "$1" in
       rm -f "$s/batch"
     fi
     rm -f "$m"
+    if [ -n "$fin" ]; then
+      : > "$s/fin"
+      todos '/^todo/' > "$s/left"
+      if [ -s "$s/left" ]; then echo "남은 todo:"; cat "$s/left"; else echo "남은 todo 없음"; fi
+      rm -f "$s/left"
+    fi
     echo "${x}기록함. 다음 답을 시작할 때는 먼저 find 를 한다." ;;
   user)
     # 마지막 find 뒤에 바뀐 것에서 찾는다(record 를 몇 번 했든). 없으면 그 앞 find 뒤까지(record 바로 뒤에 find 를 부르기도 한다)
@@ -374,9 +378,5 @@ case "$1" in
     if [ -s "$s/pick" ]; then settle "$u" "사용자 것으로 옮김. 지금까지 모은 것:" 1 < "$s/pick"; else echo "그런 변경 없음: $2"; fi
     rm -f "$s/pick"
     exit 0 ;;
-  take)
-    # 합친 에이전트 일이 사용자 수정으로 보이지 않게 새로 기록한다. find 를 건너뛰었으면 합치기 전까지 바뀐 것을 남긴다
-    if [ $have = 1 ] && [ ! -f "$m" ] && git rev-parse -q --verify 'HEAD^2' > /dev/null; then changed "$(cat "$v")" 'HEAD^1' >> "$q"; fi
-    if [ -s "$2/$u" ]; then settle "$u" "복사본의 사용자 수정을 가져옴:" 1 < "$2/$u"; fi ;;
 esac
 echo "$t" > "$v"

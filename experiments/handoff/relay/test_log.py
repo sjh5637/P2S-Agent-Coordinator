@@ -186,18 +186,6 @@ class LogTest(unittest.TestCase):
         git(self.repo, "add", "-A")
         self.assertEqual(git(self.repo, "diff", "--cached", "--name-only").strip(), "")
 
-    def test_take_brings_decisions_of_a_copy_once(self):
-        self.p2s("note", "버튼: 초록")
-        copy = self.root / "내 앱-x"
-        git(self.repo, "worktree", "add", "-q", "-b", "p2s/x", str(copy), "HEAD")
-        self.p2s("note", "글꼴: 맑은 고딕", cwd=copy)
-        self.assertIn("초록", self.p2s("log", "버튼", cwd=copy))
-        self.assertNotIn("맑은", self.text())
-        self.assertIn("1개", self.p2s("take", str(copy)))
-        self.p2s("take", str(copy))
-        self.assertEqual(self.text().count("맑은"), 1)
-        self.assertIn("맑은", self.p2s("clear"))
-
     def test_big_state_is_trimmed_on_clear_and_still_works(self):
         self.p2s("record")
         for i in range(30):

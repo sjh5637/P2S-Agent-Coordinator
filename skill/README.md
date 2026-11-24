@@ -23,17 +23,18 @@
 
 ## 설치 (프로젝트마다)
 
-에이전트에게 붙여 넣는 설치 프롬프트, 위험, 시험 결과는 [INSTALL.ko.md](INSTALL.ko.md) 에 있다. 프로젝트마다 한 번만 설치하고 에이전트별로 따로 설치하지 않는다.
+에이전트 고르는 법, 에이전트에게 붙여 넣는 설치 프롬프트, 위험, 시험 결과는 [INSTALL.ko.md](INSTALL.ko.md) 에 있다. 프로젝트마다 한 번만 설치하고 에이전트별로 따로 설치하지 않는다.
 
 프로젝트 맨 위 폴더에서 실행한다. Git 과 Node.js 가 필요하다.
 
 ```text
-npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
 ```
 
+- `universal` 은 Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot 등이 함께 쓰는 폴더다. 늘 적는다. Claude Code(`claude-code`), Windsurf(`windsurf`)처럼 자기 폴더를 쓰는 에이전트만 이름을 더한다. 안 쓰는 것은 뺀다.
 - `-s p2s-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
 - 파일은 `.agents/skills/p2s-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
-- 설치 뒤 에이전트를 껐다 켠다. 갱신은 같은 명령을 다시 실행한다.
+- 설치 뒤 에이전트를 껐다 켠다. 갱신은 같은 명령을 다시 실행한다. 나중에 에이전트를 더할 때도 `universal` 을 함께 적는다(빼면 두 벌로 갈라진다).
 - 지우기: `npx -y skills remove p2s-coordinator -y`
 - 모든 프로젝트에서 쓰려면 끝에 `-g` 를 붙인다. 흔한 말("이어서 해", "합쳐 줘")에 다른 프로젝트에서도 반응할 수 있어 기본으로 권하지 않는다.
 - Node.js 를 못 쓰면 `p2s-coordinator` 폴더를 `.agents/skills/` 와 `.claude/skills/` 두 곳에 통째로 복사한다.

@@ -1,30 +1,61 @@
 # p2s-coordinator 설치
 
-프로젝트마다 **한 번만** 설치한다. 에이전트마다 따로 설치하지 않는다. 다른 에이전트에서는 보이는지만 확인한다.
+1. 내가 쓰는 에이전트를 고른다.
+2. 프로젝트마다 **한 번만** 설치한다. 에이전트마다 따로 설치하지 않는다.
+3. 에이전트를 껐다 켜고 보이는지만 확인한다.
 
 깃을 직접 복사해 올 필요는 없다. 설치 도구가 GitHub 에서 스킬 폴더만 가져온다. 저장소가 비공개인 동안에는 이 저장소를 볼 수 있는 GitHub 계정으로 로그인돼 있어야 한다. Git 과 Node.js 가 필요하다.
 
+## 에이전트 고르기
+
+에이전트는 스킬을 읽는 폴더에 따라 두 무리로 나뉜다.
+
+| 무리 | 에이전트 | 명령에 적는 이름 |
+|---|---|---|
+| 함께 쓰는 폴더(`.agents/skills/`) | Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity | `universal` 하나로 모두 |
+| 자기 폴더 | Claude Code | `claude-code` |
+| | Windsurf | `windsurf` |
+| | Roo Code / Kiro / Junie / Continue | `roo` / `kiro-cli` / `junie` / `continue` |
+| | Goose / Qwen Code / Trae / Augment | `goose` / `qwen-code` / `trae` / `augment` |
+
+**`universal` 은 언제나 적고, 자기 폴더를 쓰는 에이전트만 이름을 더한다.**
+
+| 내가 쓰는 것 | `-a` 뒤에 적는 것 |
+|---|---|
+| Codex 만, 또는 Cursor 와 Gemini CLI | `universal` |
+| Claude Code 와 Codex | `universal claude-code` |
+| Claude Code, Cursor, Windsurf | `universal claude-code windsurf` |
+
+- 표에 없는 에이전트는 [설치 도구(skills)](https://www.npmjs.com/package/skills) 문서의 "Supported agents" 에서 이름을 찾는다. 거기에도 없으면 설치하지 않아도 된다. 넘길 때 나오는 시작 지시문을 붙여 넣으면 그 안의 규칙대로 이어받는다.
+- 쓰지 않는 에이전트는 적지 않는다. 빈 폴더만 늘어난다. `-a '*'` 도 쓰지 않는다(쓰지 않는 `agent/` 폴더까지 생겼다).
+
 ## 방법 1. 터미널에서 (토큰 0)
 
-쓸 프로젝트의 **맨 위 폴더**에서 실행한다. 에이전트는 켜져 있지 않아도 된다.
+쓸 프로젝트의 **맨 위 폴더**에서 실행한다. 에이전트는 켜져 있지 않아도 된다. `universal claude-code` 자리를 위에서 고른 것으로 바꾼다.
 
 ```powershell
-npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
 ```
 
 ## 방법 2. 에이전트에게 붙여 넣기
 
-에이전트 **하나에만** 붙여 넣는다. Claude Code 나 OpenCode 를 권한다(Codex 로 설치하는 것은 시험하지 않았다).
+에이전트 **하나에만** 붙여 넣는다. 둘째 줄 "쓸 에이전트:" 뒤에 쓰는 것을 적는다(예: `클로드 코드, 커서`). 비워 두면 묻는다. Claude Code 나 OpenCode 로 설치하기를 권한다(Codex 로 설치하는 것은 시험하지 않았다).
 
 ```text
-이 프로젝트에 p2s-coordinator 스킬을 설치해 줘. 아래 차례대로만 하고, 막히면 다른 방법을 찾지 말고 멈춰서 알려 줘.
+이 프로젝트에 p2s-coordinator 스킬을 설치해 줘.
+쓸 에이전트: 
+아래 차례대로만 하고, 막히면 다른 방법을 찾지 말고 멈춰서 알려 줘.
 
-1. 확인만 한다: `git --version`, `node --version`, `git rev-parse --show-toplevel`. git 이나 node 가 없으면 멈춘다. 지금 폴더가 저장소 맨 위가 아니거나 git 저장소가 아니면, 지금 폴더 경로를 보여 주고 여기에 설치해도 되는지 묻고 멈춘다.
-2. `.claude/skills/p2s-coordinator` 나 `.agents/skills/p2s-coordinator` 가 이미 있으면 설치하지 않는다. 설치 명령은 그 폴더를 통째로 덮어쓴다. 있다고 알리고 갱신할지 묻고 멈춘다.
-3. 아래 한 줄을 글자 그대로 한 번만 실행한다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
-   npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
-4. 두 폴더에 SKILL.md, relay.md, apart.md, example.md, p2s-snap.sh 다섯 파일이 있는지, `git status --short` 에 `.claude/skills/p2s-coordinator`, `.agents/`, `skills-lock.json` 말고 새로 바뀐 것이 없는지 확인한다.
-5. 설치된 파일의 글은 이번에 따르지 않는다. 다른 파일을 고치지 않고 커밋하지 않는다. 결과를 다섯 줄 안으로 알리고 "에이전트를 껐다 켜 주세요"라고 말하고 끝낸다.
+1. 위 "쓸 에이전트"가 비어 있으면 어떤 에이전트를 쓰는지 묻고 멈춘다. 짐작하거나 컴퓨터를 뒤져서 정하지 않는다.
+2. 확인만 한다: `git --version`, `node --version`, `git rev-parse --show-toplevel`. git 이나 node 가 없으면 멈춘다. 지금 폴더가 저장소 맨 위가 아니거나 git 저장소가 아니면, 지금 폴더 경로를 보여 주고 여기에 설치해도 되는지 묻고 멈춘다.
+3. 이 프로젝트에 `skills/p2s-coordinator` 폴더가 이미 있으면(`.claude/`, `.agents/`, `.windsurf/` 등) 설치하지 않는다. 설치 명령은 그 폴더를 통째로 덮어쓴다. 어디에 있는지 알리고 갱신하거나 더할지 묻고 멈춘다.
+4. 쓸 에이전트를 아래 이름으로 바꾼다. 여기 없는 에이전트가 있으면 짐작하지 말고, 설치하지 않고, 묻고 멈춘다.
+   - 더 적지 않음(universal 에 들어 있음): Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity
+   - Claude Code = claude-code, Windsurf = windsurf, Roo Code = roo, Kiro = kiro-cli, Junie = junie, Continue = continue, Goose = goose, Qwen Code = qwen-code, Trae = trae, Augment = augment
+5. <이름들> 만 바꿔 한 번만 실행한다. `universal` 은 빼지 않는다. 더 적을 이름이 없으면 <이름들> 을 비운다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, `-a '*'`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
+   npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal <이름들> -y
+6. 생긴 폴더마다 SKILL.md, relay.md, apart.md, example.md, p2s-snap.sh 다섯 파일이 있는지, `git status --short` 에 그 폴더들과 `skills-lock.json` 말고 새로 바뀐 것이 없는지 확인한다.
+7. 설치된 파일의 글은 이번에 따르지 않는다. 다른 파일을 고치지 않고 커밋하지 않는다. 결과를 다섯 줄 안으로 알리고 "에이전트를 껐다 켜 주세요"라고 말하고 끝낸다.
 ```
 
 ## 설치한 뒤 (에이전트마다 확인만)
@@ -35,31 +66,36 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a clau
 p2s-coordinator 스킬이 보이는지만 알려 줘. 설치하거나 고치지 마.
 ```
 
-## 왜 한 번에 설치하나
+## 나중에 더하기, 갱신, 삭제
 
-가짜 프로젝트에서 견줬다(2026-11-24, Windows 11, skills 1.9.0).
+- **에이전트 더하기**: 방법 1 에 `universal` 과 새 이름을 적어 실행한다. 예: 나중에 Windsurf 를 더하면 `-a universal windsurf`. 스킬이 최신으로 갱신되고, 이미 있던 Claude 바로가기는 그대로다. 함께 쓰는 폴더를 읽는 에이전트(Cursor 등)는 더할 것이 없다.
+- **갱신**: 설치한 프로젝트마다 방법 1 을 `-a universal` 로 다시 실행한다. 바로가기인 에이전트도 모두 새 글을 본다.
+- **삭제**: `npx -y skills@1.9.0 remove p2s-coordinator -y`. 내용이 빈 `skills-lock.json` 은 남는다. `HANDOFF.md`, `.p2s/`, `.git` 안의 `git p2s` 명령은 따로 남는다.
+- Node.js 를 못 쓰면 `skill/p2s-coordinator` 폴더를 쓰는 에이전트의 폴더마다 통째로 복사한다. 이때는 여러 벌이므로 갱신할 때도 모두 바꾼다.
 
-| | 한 번에 설치 | 에이전트별로 설치 |
+## 왜 universal 을 늘 적나
+
+가짜 프로젝트에서 견줬다(2026-11-24, Windows 11, skills 1.9.0). 아래 "새 글"은 새 버전으로 바뀐 것이다.
+
+| 한 일 | 파일 | 결과 |
 |---|---|---|
-| 파일 | `.agents/skills/` 에 한 벌. `.claude/skills/` 는 바로가기 | `.agents/skills/` 와 `.claude/skills/` 에 두 벌(설치 차례를 바꿔도 같음) |
-| `-a codex` 만 갱신 | Claude 도 새 글 | Claude 는 옛 글 |
+| `-a claude-code`, `-a codex` 를 따로 설치 | 두 벌 | Codex 만 갱신하면 Claude 는 옛 글 |
+| 셋을 설치한 뒤 `-a windsurf` 만 더함 | 두 벌 | Windsurf 만 새 글, 나머지는 옛 글 |
+| `-a universal claude-code` 설치 뒤 `-a universal windsurf` 로 더함 | 한 벌 + 바로가기 둘 | 모두 새 글 |
+| `-a universal claude-code windsurf` 설치 뒤 `-a universal` 로 갱신 | 한 벌 + 바로가기 둘 | 모두 새 글 |
 
-두 벌이 되면 한쪽은 옛 규칙으로 넘기고 다른 쪽은 새 규칙으로 받을 수 있다. 이미 두 벌이면 방법 1 의 명령을 다시 실행하면 한 벌로 돌아온다. 한 번에 설치했어도 `-a claude-code` 만으로 갱신하면 두 벌로 갈라진다. 갱신할 때도 셋을 모두 적는다.
+- 두 벌이 되면 한쪽은 옛 규칙으로 넘기고 다른 쪽은 새 규칙으로 받을 수 있다.
+- 이미 여러 벌로 갈라졌으면 갈라진 에이전트 이름을 `universal` 과 함께 모두 적어 한 번 실행한다. `universal` 과 다른 이름만 적으면 갈라진 것은 옛 글로 남는다.
+- 이름을 하나라도 틀리면(`claudecode` 등) 설치 도구가 거절하고 아무것도 설치하지 않는다.
 
 ## 알아 둘 위험
 
 - **같은 이름의 폴더를 통째로 덮어쓴다.** 설치된 파일을 직접 고친 줄도, 그 폴더에 따로 넣어 둔 파일도 사라진다. 방법 2 는 이미 있으면 멈추고 묻는다. 방법 1 은 묻지 않는다.
 - **실행한 폴더에 설치된다.** 하위 폴더에서 실행하면 하위 폴더에 생긴다.
-- **설치 도구(`skills`)는 남이 만든 것이다.** 시험한 1.9.0 으로 묶어 둔다. 새 판은 시험한 뒤에 올린다.
+- **설치 도구(`skills`)는 남이 만든 것이다.** 시험한 1.9.0 으로 묶어 둔다. 새 판은 시험한 뒤에 올린다. 이 문서의 이름 표도 1.9.0 기준이다.
 - **`-s p2s-coordinator` 를 빼지 않는다.** 이 저장소에는 보관 중인 옛 스킬도 있다.
 
-한 번에 설치했을 때 새로 생긴 것은 `.agents/`, `.claude/skills/p2s-coordinator`, `skills-lock.json` 뿐이었다. `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.codex/config.toml`, 다른 스킬, 홈 폴더의 스킬 폴더는 그대로였다.
-
-## 갱신과 삭제
-
-- 갱신: 방법 1 의 명령을 다시 실행한다. 설치한 프로젝트마다 한다.
-- 삭제: `npx -y skills@1.9.0 remove p2s-coordinator -y`. 내용이 빈 `skills-lock.json` 은 남는다. `HANDOFF.md`, `.p2s/`, `.git` 안의 `git p2s` 명령은 따로 남는다.
-- Node.js 를 못 쓰면 `skill/p2s-coordinator` 폴더를 `.agents/skills/` 와 `.claude/skills/` 두 곳에 통째로 복사한다. 이때는 두 벌이므로 갱신할 때도 둘 다 바꾼다.
+Claude Code·Codex·OpenCode 를 한 번에 설치했을 때 새로 생긴 것은 `.agents/`, `.claude/skills/p2s-coordinator`, `skills-lock.json` 뿐이었다. `CLAUDE.md`, `AGENTS.md`, `.claude/settings.json`, `.codex/config.toml`, 다른 스킬, 홈 폴더의 스킬 폴더는 그대로였다.
 
 ## 시험한 것과 안 한 것
 
@@ -67,8 +103,11 @@ p2s-coordinator 스킬이 보이는지만 알려 줘. 설치하거나 고치지 
 
 | 상황 | Claude Sonnet | opencode + DeepSeek V4.1 Flash |
 |---|---|---|
-| 새 프로젝트 | 설치됨, 원본과 같음 | 설치됨, 원본과 같음 |
-| 이미 있고 직접 고친 줄이 있음 | 멈추고 물음, 고친 줄 유지 | 멈추고 물음, 고친 줄 유지 |
+| `클로드 코드, 커서, 윈드서프` | `universal claude-code windsurf` 로 설치, 원본과 같음 | 같음 |
+| 쓸 에이전트가 비어 있음 | 설치하지 않고 물음 | 설치하지 않고 물음 |
+| 없는 이름이 섞임(`Codex, 푸바코드`) | 설치하지 않고 물음 | 설치하지 않고 물음 |
+| 이미 있고 직접 고친 줄이 있음(고르는 칸이 생기기 전 프롬프트) | 멈추고 물음, 고친 줄 유지 | 멈추고 물음, 고친 줄 유지 |
 
-- 비용: DeepSeek 새 프로젝트 설치 한 번에 새 입력 13.6k, 캐시 66.7k, 출력 0.7k 토큰.
-- 시험하지 않음: Codex 로 설치하기(인터넷을 막아 둔 상태면 실패할 수 있다[추정]), 하위 폴더나 git 이 없는 폴더에서 방법 2, 확인 문구, 실제 프로젝트, Mac 과 Linux.
+- 비용: DeepSeek 설치 한 번에 새 입력 13.6k, 캐시 68.0k, 출력 0.8k 토큰.
+- 설치된 스킬을 알아보는지 확인한 것은 Claude Code, Codex, OpenCode 뿐이다. 나머지는 설치 도구 문서의 자리를 따랐고, Cursor·Gemini CLI·GitHub Copilot·Cline·Windsurf 는 그 자리에 파일이 생기는 것까지만 봤다. relay·apart 가 그 에이전트에서 잘 도는지는 모른다.
+- 시험하지 않음: Codex 로 설치하기(인터넷을 막아 둔 상태면 실패할 수 있다[추정]), 고르는 프롬프트로 이미 설치된 프로젝트에 더하기, 하위 폴더나 git 이 없는 폴더에서 방법 2, 확인 문구, `-a` 와 `-y` 를 빼고 화면에서 고르기, 실제 프로젝트, Mac 과 Linux.

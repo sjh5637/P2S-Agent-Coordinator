@@ -6,14 +6,32 @@
 
 깃을 직접 복사해 올 필요는 없다. 설치 도구가 GitHub 에서 스킬 폴더만 가져온다. 저장소가 비공개인 동안에는 이 저장소를 볼 수 있는 GitHub 계정으로 로그인돼 있어야 한다. Git 과 Node.js 가 필요하다.
 
+## 시험한 에이전트
+
+> **아래 셋만 시험했다. 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 스킬을 못 알아보거나, 규칙을 다르게 따르거나, `git` 명령을 실행하지 못할 수 있다. 처음에는 망가져도 괜찮은 프로젝트에서 써 본다.
+
+| 하는 일 | Claude Code (Sonnet) | OpenCode (DeepSeek V4.1 Flash) | Codex CLI (0.170.0) | 그 밖의 에이전트 |
+|---|---|---|---|---|
+| 설치된 스킬을 알아봄 | 확인 | 확인 | 확인 | 모름 |
+| 프롬프트를 붙여 넣어 설치 | 확인 | 확인 | 시험 안 함 | 모름 |
+| 맨 처음 넘기기 | 확인 | 확인 | 시험 안 함 | 모름 |
+| 이어받기, 다시 넘기기 | 확인 | 확인 | 확인(한 번) | 모름 |
+| 따로 시킨 일을 복사본에서 하기 | 확인 | 확인 | 확인(한 번) | 모름 |
+| 따로 시키기, 합치기 | 확인 | 확인 | 시험 안 함 | 모름 |
+
+- 모두 Windows 11 과 가짜 프로젝트에서 돌렸다. "확인"은 시험에서 되는 것을 봤다는 뜻이고 언제나 된다는 뜻이 아니다.
+- 같은 에이전트라도 모델이 다르면 결과가 다를 수 있다. Claude 는 서브에이전트로, OpenCode 는 `opencode run` 으로 돌렸다.
+- 알려진 차이: Codex 는 기본 설정에서 `.git` 쓰기가 막혀 `git p2s` 명령을 만들지 못한다. 맨 처음 한 번은 Claude Code 나 OpenCode 로 넘긴다.
+- Cursor, Gemini CLI, GitHub Copilot, Cline, Windsurf 는 파일이 제자리에 생기는 것까지만 봤다. 아래 표의 나머지는 설치 도구 문서를 따랐을 뿐이다.
+
 ## 에이전트 고르기
 
 에이전트는 스킬을 읽는 폴더에 따라 두 무리로 나뉜다.
 
 | 무리 | 에이전트 | 명령에 적는 이름 |
 |---|---|---|
-| 함께 쓰는 폴더(`.agents/skills/`) | Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity | `universal` 하나로 모두 |
-| 자기 폴더 | Claude Code | `claude-code` |
+| 함께 쓰는 폴더(`.agents/skills/`) | **Codex(시험함), OpenCode(시험함)**, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity | `universal` 하나로 모두 |
+| 자기 폴더 | **Claude Code(시험함)** | `claude-code` |
 | | Windsurf | `windsurf` |
 | | Roo Code / Kiro / Junie / Continue | `roo` / `kiro-cli` / `junie` / `continue` |
 | | Goose / Qwen Code / Trae / Augment | `goose` / `qwen-code` / `trae` / `augment` |
@@ -109,5 +127,5 @@ Claude Code·Codex·OpenCode 를 한 번에 설치했을 때 새로 생긴 것�
 | 이미 있고 직접 고친 줄이 있음(고르는 칸이 생기기 전 프롬프트) | 멈추고 물음, 고친 줄 유지 | 멈추고 물음, 고친 줄 유지 |
 
 - 비용: DeepSeek 설치 한 번에 새 입력 13.6k, 캐시 68.0k, 출력 0.8k 토큰.
-- 설치된 스킬을 알아보는지 확인한 것은 Claude Code, Codex, OpenCode 뿐이다. 나머지는 설치 도구 문서의 자리를 따랐고, Cursor·Gemini CLI·GitHub Copilot·Cline·Windsurf 는 그 자리에 파일이 생기는 것까지만 봤다. relay·apart 가 그 에이전트에서 잘 도는지는 모른다.
+- 에이전트별로 확인한 것은 맨 위 "시험한 에이전트" 표에 있다.
 - 시험하지 않음: Codex 로 설치하기(인터넷을 막아 둔 상태면 실패할 수 있다[추정]), 고르는 프롬프트로 이미 설치된 프로젝트에 더하기, 하위 폴더나 git 이 없는 폴더에서 방법 2, 확인 문구, `-a` 와 `-y` 를 빼고 화면에서 고르기, 실제 프로젝트, Mac 과 Linux.

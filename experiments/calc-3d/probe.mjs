@@ -94,9 +94,9 @@ try {
   const all = await ev(`[...document.querySelectorAll('button')].filter(window.__p.vis).map(b => { const a = window.__p.at(b); return [(b.dataset.key || b.textContent.trim() || b.id).slice(0, 14), a.hit] })`)
   out['안 눌리는 버튼'] = all.filter(x => !x[1]).map(x => x[0]); out['버튼 수'] = all.length
   out['기록 누르기'] = await (async () => { await key('C'); const a = await ev(`(() => { const t = [...document.querySelectorAll('li, li button, [class*=history i] button, [id*=history i] button, [class*=log i] button')].filter(window.__p.vis).find(e => /10/.test(e.textContent) && /5/.test(e.textContent)); return t ? window.__p.at(t.querySelector('button') || t) : null })()`); if (!a) return 'none'; await mouse(a.x, a.y); await sleep(150); return ev('window.__p.main()') })()
-  out['기록 지우기'] = await click(`window.__p.named(/기록.*지우|지우기.*기록|clear.*(history|log)|(history|log).*clear/i)`); await sleep(400)
+  out['기록 지우기'] = await click(`(window.__p.named(/기록.*지우|지우기.*기록|clear.*(history|log)|(history|log).*clear/i) || [...document.querySelectorAll('button:not(.key)')].filter(window.__p.vis).find(b => /지우|비우|clear/i.test(b.textContent + (b.getAttribute('aria-label') || ''))))`); await sleep(400)
   out['지운 뒤 기록'] = (await ev('window.__p.hist()'))?.length; out['지웠어요 문구'] = await ev(`/지웠/.test(document.body.innerText)`)
-  const tf = 'getComputedStyle(document.querySelector(".calc")).transform'
+  const tf = '[...document.querySelectorAll("body *")].map(e => getComputedStyle(e).transform).filter(x => /matrix3d/.test(x)).join()'
   const tilt = `(() => { const c = document.querySelector('.calc'); const m = e => new DOMMatrix(getComputedStyle(e).transform); const els = [c, ...c.parentElement.querySelectorAll('*')].filter(e => /matrix3d/.test(getComputedStyle(e).transform)); return els.slice(0, 400).map(e => { const k = m(e); return [Math.round(Math.asin(Math.max(-1, Math.min(1, -k.m13))) * 572.96) / 10, Math.round(Math.atan2(k.m23, k.m33) * 572.96) / 10] }).reduce((a, b) => [Math.max(a[0], Math.abs(b[0])), Math.max(a[1], Math.abs(b[1]))], [0, 0]) })()`
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 600, y: 480 }); await sleep(600); const t0 = await ev(tf); out['가운데 기울기(도)'] = await ev(tilt)
   const box = JSON.parse(await ev('JSON.stringify(document.querySelector(".calc").getBoundingClientRect())'))

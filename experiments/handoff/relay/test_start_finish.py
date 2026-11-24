@@ -47,6 +47,16 @@ class StartTest(Base):
         self.assertIn("기록에 있는 주제", out)
         self.assertNotIn("정한 것 21", out)
 
+    def test_numbered_todo_copied_into_the_file_is_repaired(self):
+        # relay-only ab2: 넘기는 쪽 3/6 이 화면의 todo[1]: 을 HANDOFF.md 에 그대로 적었다
+        for cmd in (("clear",), ("start",), ("find",), ("finish", "1", "버튼", "없음")):
+            self.write("HANDOFF.md", HAND.replace("todo: ", "todo[1]: ").replace("\n", "\r\n"))
+            self.p2s(*cmd)
+            raw = (self.repo / "HANDOFF.md").read_bytes()
+            self.assertNotIn(b"todo[", raw, cmd)
+            self.assertIn("todo: 그래프 | 파랑으로\r\n".encode(), raw, cmd)
+            self.assertEqual(raw.count(b"\r\n"), raw.count(b"\n"), cmd)
+
     def test_old_form_handoff_is_shown_as_it_is(self):
         self.write("HANDOFF.md", "# 옛 일지\n- 어제 한 일\n")
         self.assertIn("# 옛 일지", self.p2s("start"))
@@ -78,12 +88,21 @@ class FinishTest(Base):
         self.assertIn("check: 없음\n", t)
         self.assertIn("todo[1]: 그래프", out)
 
-    def test_dash_means_no_todo(self):
+    def test_zero_means_no_todo(self):
+        # relay-only r-34: 안내문의 '없던 일이면 ->' 를 글자 그대로 -> 로 읽어 8단계를 헛돌았다
+        for mark in ("0", "-", "->"):
+            self.begin()
+            self.p2s("finish", mark, "사용자가 말로 시킨 것", "없음")
+            t = self.read("HANDOFF.md")
+            self.assertEqual(t.count("todo:"), 3)
+            self.assertIn("done: 사용자가 말로 시킨 것\n", t)
+
+    def test_usage_shows_examples_that_can_be_copied(self):
         self.begin()
-        self.p2s("finish", "-", "사용자가 말로 시킨 것", "없음")
-        t = self.read("HANDOFF.md")
-        self.assertEqual(t.count("todo:"), 3)
-        self.assertIn("done: 사용자가 말로 시킨 것\n", t)
+        out = self.p2s("finish")
+        self.assertIn('git p2s finish 1 "', out)
+        self.assertIn('git p2s finish 0 "', out)
+        self.assertNotIn("->", out)
 
     def test_check_lines_are_kept_and_none_is_replaced(self):
         self.begin(HAND + "check: 없음\n")

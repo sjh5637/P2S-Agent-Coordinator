@@ -106,6 +106,12 @@ case "$1" in
   *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log" >&2; exit 2 ;;
 esac
 
+# start 가 보여 준 번호(todo[1]:)를 그대로 옮겨 적었으면 되돌린다
+if [ -f HANDOFF.md ] && grep -q '^todo\[[0-9]*\]: ' HANDOFF.md; then
+  awk -v BINMODE=3 '{ sub(/^todo\[[0-9]*\]: /, "todo: "); print }' HANDOFF.md > "$h.tmp"
+  cat "$h.tmp" > HANDOFF.md
+  rm -f "$h.tmp"
+fi
 # finish: todo 를 done 으로 바꾸고 check 를 적은 뒤 record 로 이어 간다
 fin=
 if [ "$1" = finish ]; then
@@ -116,7 +122,7 @@ if [ "$1" = finish ]; then
      tr -d '\r' < HANDOFF.md | P2S_N=$2 P2S_D=$x P2S_C=$y P2S_E=$(tr -cd '\r' < HANDOFF.md | head -c 1) awk -v BINMODE=3 '
        BEGIN {
          e = ENVIRON["P2S_E"]
-         if (ENVIRON["P2S_N"] != "-") { n = split(ENVIRON["P2S_N"], a, ","); for (i = 1; i <= n; i++) { if (a[i] !~ /^[0-9]+$/) bad = 1; want[a[i] + 0] = 1 } }
+         if (ENVIRON["P2S_N"] !~ /^(0|-|->)$/) { n = split(ENVIRON["P2S_N"], a, ","); for (i = 1; i <= n; i++) { if (a[i] !~ /^[0-9]+$/) bad = 1; want[a[i] + 0] = 1 } }
        }
        { line[++k] = $0 }
        /^todo: / && (++t in want) { drop[k] = 1; hit++ }
@@ -136,11 +142,14 @@ if [ "$1" = finish ]; then
        }' > "$h.tmp"; then
     cat "$h.tmp" > HANDOFF.md
     rm -f "$h.tmp"
+    echo "HANDOFF.md 에 적음(다시 읽지 않아도 된다): done: $x / check: $y"
     fin=1
     set -- record
   else
     rm -f "$h.tmp"
-    echo '하지 않음. git p2s finish <todo 번호. 여럿이면 1,2 / todo 에 없던 일이면 -> "<한 일>" "<해 보지 않은 것. 다 해 봤으면 없음>"'
+    echo '하지 않음. 셋을 다 적는다: todo 번호(여럿이면 1,2 처럼. todo 에 없던 일이면 0), 한 일, 해 보지 않은 것(다 해 봤으면 없음). 예:'
+    echo '  git p2s finish 1 "초록 버튼을 넣음" "화면에서 눌러 보지 않음"'
+    echo '  git p2s finish 0 "사용자가 말로 시킨 글꼴 바꾸기" "없음"'
     if [ -f HANDOFF.md ]; then todos '/^todo/'; else echo "HANDOFF.md 없음"; fi
     exit 0
   fi
@@ -364,6 +373,7 @@ case "$1" in
   user)
     # 마지막 find 뒤에 바뀐 것에서 찾는다(record 를 몇 번 했든). 없으면 그 앞 find 뒤까지(record 바로 뒤에 find 를 부르기도 한다)
     : > "$s/pick"
+    if [ "$3" = -- ]; then set -- user "$2" "$4"; fi
     for x in "$s/before" "$s/before0"; do
       x=$(cat "$x" 2>/dev/null || true)
       if [ -s "$s/pick" ] || [ -z "$x" ] || ! git cat-file -e "$x" 2>/dev/null; then continue; fi
@@ -375,7 +385,9 @@ case "$1" in
         }
         END { done() }' > "$s/pick"
     done
-    if [ -s "$s/pick" ]; then settle "$u" "사용자 것으로 옮김. 지금까지 모은 것:" 1 < "$s/pick"; else echo "그런 변경 없음: $2"; fi
+    # 글이 짧아 여러 곳이 맞으면 내가 고친 것까지 사용자 것이 된다
+    if [ -n "$3" ] && [ "$(grep -c '^@@ ' "$s/pick")" -gt 2 ]; then echo "옮기지 않음. 여러 곳이 맞는다. 그 줄의 글을 더 길게 적는다: git p2s user $2 \"<그 줄 전체>\""
+    elif [ -s "$s/pick" ]; then settle "$u" "사용자 것으로 옮김. 지금까지 모은 것:" 1 < "$s/pick"; else echo "그런 변경 없음: $2"; fi
     rm -f "$s/pick"
     exit 0 ;;
 esac

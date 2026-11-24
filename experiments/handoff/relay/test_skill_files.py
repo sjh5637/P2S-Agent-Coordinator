@@ -113,6 +113,8 @@ class SkillFilesTest(unittest.TestCase):
         # calc-3d: 한 번 시킬 때 p2s 만 하는 단계가 4.4번이었다(find, log, HANDOFF 읽기, 고치기, record 를 따로 부름)
         block = start_prompt_block()
         self.assertTrue(block.startswith(START_FIRST_LINE))
+        # relay-only r-23: '스킬 글은 읽지 않는다'만 적었더니 넘길 때도 안 읽어 protect 와 시작 지시문을 빠뜨렸다
+        self.assertIn('지금은 스킬 글을 읽지 않는다. 나중에 "넘길게"라고 하면 그때 p2s-coordinator 스킬을 읽고', block)
         self.assertRegex(block, r"(?m)^1\. .*`git p2s finish <todo 번호>.*HANDOFF\.md 를 따로 고치지 않는다")
         self.assertRegex((SKILL / "relay.md").read_text(encoding="utf-8"), r"(?m)^1\. .*s setup`.*이어서 `git p2s start` 를 한다\(두 명령을 한 번에")
 

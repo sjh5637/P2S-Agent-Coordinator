@@ -170,6 +170,23 @@ class P4EditsDuringWork(Base):
         self.assertIn("+사용자 제목", live(out))
         self.assertNotIn("AGENT", out)
 
+    def test_user_ignores_double_dash_and_refuses_vague_text(self):
+        # relay-only r-21: `git p2s user style.css -- '--accent-2 …'` 가 글을 '--' 로 읽어 제 변경까지 다 사용자 것이 되었다
+        self.write("b.txt", "".join(f"--x{i}: {i}\n\n" for i in range(9)))
+        self.p2s("find")
+        self.p2s("record")
+        self.p2s("find")
+        self.write("b.txt", "".join(f"--x{i}: {i * 7}px\n\n" for i in range(9)))
+        self.p2s("record")
+        out = self.p2s("user", "b.txt", "--x")
+        self.assertIn("여러 곳", out)
+        self.assertIn("사용자가 고친 것 없음", self.p2s("find"))
+        self.p2s("record")
+        self.p2s("find")
+        self.write("b.txt", "".join(f"--x{i}: {i * 7}px\n\n" for i in range(8)) + "--x8: 사용자\n\n")
+        self.p2s("record")
+        self.assertIn("사용자 것으로 옮김", self.p2s("user", "b.txt", "--", "--x8: 사용자"))
+
     def test_user_without_match_says_so(self):
         self.p2s("find")
         self.write("a.txt", "one\nAGENT\nthree\n")

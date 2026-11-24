@@ -16,8 +16,6 @@
 | 프롬프트를 붙여 넣어 설치 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
 | 맨 처음 넘기기 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
 | 이어받기, 다시 넘기기 | 확인 | 확인 | 확인 | 확인(한 번) | 모름 |
-| 따로 시킨 일을 복사본에서 하기 | 확인 | 확인 | 확인 | 확인(한 번) | 모름 |
-| 따로 시키기, 합치기 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
 
 - 모두 Windows 11 과 가짜 프로젝트에서 돌렸다. "확인"은 시험에서 되는 것을 봤다는 뜻이고 언제나 된다는 뜻이 아니다.
 - 같은 에이전트라도 모델이 다르면 결과가 다를 수 있다. Claude 는 서브에이전트로, OpenCode 는 `opencode run` 으로 돌렸다.
@@ -74,7 +72,7 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
    - Claude Code = claude-code, Windsurf = windsurf, Roo Code = roo, Kiro = kiro-cli, Junie = junie, Continue = continue, Goose = goose, Qwen Code = qwen-code, Trae = trae, Augment = augment
 5. <이름들> 만 바꿔 한 번만 실행한다. `universal` 은 빼지 않는다. 더 적을 이름이 없으면 <이름들> 을 비운다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, `-a '*'`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
    npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal <이름들> -y
-6. 생긴 폴더마다 SKILL.md, relay.md, apart.md, example.md, p2s-snap.sh 다섯 파일이 있는지, `git status --short` 에 그 폴더들과 `skills-lock.json` 말고 새로 바뀐 것이 없는지 확인한다.
+6. 생긴 폴더마다 SKILL.md, relay.md, example.md, p2s-snap.sh 네 파일이 있는지, `git status --short` 에 그 폴더들과 `skills-lock.json` 말고 새로 바뀐 것이 없는지 확인한다.
 7. 설치된 파일의 글은 이번에 따르지 않는다. 다른 파일을 고치지 않고 커밋하지 않는다. 결과를 다섯 줄 안으로 알리고 "에이전트를 껐다 켜 주세요"라고 말하고 끝낸다.
 ```
 

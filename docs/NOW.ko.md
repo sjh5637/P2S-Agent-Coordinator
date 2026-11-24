@@ -99,6 +99,7 @@
 - 한 번에 설치할 때 다른 설정 파일과 홈 폴더는 그대로였다. 같은 이름의 폴더는 묻지 않고 통째로 덮어쓴다.
 - 붙여 넣기 설치 프롬프트: 새 프로젝트·이미 설치된 프로젝트 각 한 번, Claude 2/2·DeepSeek 2/2. 시험하지 않음: Codex 로 설치, 하위 폴더, 확인 문구, 실제 프로젝트.
 - 에이전트 고르기(사용자 지적: 공개하면 다른 에이전트도 쓴다): `-a universal` 을 늘 적고 자기 폴더를 쓰는 에이전트만 이름을 더하면, 나중에 더하거나 갱신해도 한 벌이 유지된다(빼고 더하면 두 벌). 프롬프트에 "쓸 에이전트:" 칸을 넣음. 이름 셋·빈 칸·없는 이름 Claude 3/3·DeepSeek 3/3. 앞의 `-a claude-code codex opencode` 는 이것으로 바꿈. Claude Code·Codex·OpenCode 밖의 에이전트가 스킬을 잘 쓰는지는 시험하지 않음.
+- z.ai: 사용자 허락(11-24)으로 OpenCode 안의 `opencode-go/glm-5.3` 을 시험. 설치 5/5, 넘기기 3/3, 이어달리기 3/3, apart 3/3(`experiments/glm/RESULTS.md`). ZCode 는 `.agents/skills/` 를 읽어 `universal` 로 충분하다(`zcode` 를 더하면 두 번 나옴). z.ai 약관이 개인 사용자의 내용을 개선에 쓸 수 있다고 해서 ZCode 로는 모델을 부르지 않았다. 채점기 두 곳이 낡음(`score_sender` 가 `.p2s/` 를 코드로 셈, `score_apart` 가 복사본 이름을 `.` 로 기대).
 - 맨 위 `README.md`·`README.ko.md` 는 옛 제품 설명이라 첫머리에 새 설치 문서를 가리키는 줄을 넣었다.
 
 ## 다음에 할 일 (차례대로)

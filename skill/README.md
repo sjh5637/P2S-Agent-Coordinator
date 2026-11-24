@@ -31,7 +31,7 @@
 npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
 ```
 
-- **시험한 에이전트는 Claude Code, OpenCode, Codex 셋이다(Codex 는 일부만). 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 무엇까지 확인했는지는 [INSTALL.ko.md](INSTALL.ko.md) 의 표에 있다.
+- **시험한 에이전트는 Claude Code, OpenCode(DeepSeek, z.ai GLM-5.3), Codex 다(Codex 는 일부만). 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 무엇까지 확인했는지는 [INSTALL.ko.md](INSTALL.ko.md) 의 표에 있다.
 - `universal` 은 Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot 등이 함께 쓰는 폴더다. 늘 적는다. Claude Code(`claude-code`), Windsurf(`windsurf`)처럼 자기 폴더를 쓰는 에이전트만 이름을 더한다. 안 쓰는 것은 뺀다.
 - `-s p2s-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
 - 파일은 `.agents/skills/p2s-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
@@ -56,7 +56,7 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
 | "보호 목록 보여 줘" | 지금 건드리면 안 되는 파일을 보여 준다 |
 | "지난 결정 보여 줘" | 지금까지 정한 것과 끝난 일의 기록을 보여 준다 |
 | "○○ 풀어 줘" | 그 파일의 보호를 푼다. 이 말이 있을 때만 푼다 |
-| "△△한테 이 일을 따로 시킬게" | 프로젝트 옆에 복사본 폴더(`프로젝트.작업이름`)를 만들고, 그 에이전트에게 붙여 넣을 시작 지시문을 내놓는다 |
+| "△△한테 이 일을 따로 시킬게" | 프로젝트 옆에 복사본 폴더(`프로젝트-작업이름`)를 만들고, 그 에이전트에게 붙여 넣을 시작 지시문을 내놓는다 |
 | "합쳐 줘" | 복사본에서 한 일을 원래 폴더에 합친다. 겹친 곳은 양쪽을 살려 풀고, 테스트를 돌리고, 복사본을 치운다 |
 | "따로 돌아가는 것 보여 줘" | 지금 있는 복사본과 각각 맡은 일을 보여 준다 |
 
@@ -97,6 +97,7 @@ ask: README 를 지금 고칠지
 `experiments/handoff/relay/RESULTS.md` 에 조건·횟수·통과 수가 있다.
 
 - 시험함: Claude Sonnet, opencode + DeepSeek V4.1 Flash. 넘기기, 이어받기(파일 125개·보호 30개까지), 세 번 연달아 넘기기, 보호 풀기, 저장소가 아닌 폴더(비밀 파일이 섞인 폴더, 다른 저장소를 품은 폴더 포함).
+- OpenCode + z.ai GLM-5.3: 설치, 넘기기, 이어받기, 따로 시키기·합치기를 조건마다 3번(설치는 1번) 시험함(`experiments/glm/RESULTS.md`). ZCode 앱에서는 스킬이 목록에 나오는 것까지만 봄.
 - Codex CLI: 이어받기·다시 넘기기와 따로 시킨 일 하기만 한 번씩 시험함(`experiments/records/RESULTS.md`, `experiments/multi/RESULTS.md`).
 - 시험하지 않음: 그 밖의 에이전트, Codex 로 맨 처음 넘기기·합치기, git 이 설치되지 않은 컴퓨터, 실제 프로젝트, 수백 단계짜리 긴 작업, 대화가 요약돼 앞 내용이 사라진 뒤 넘기는 경우.
 - 모두 가짜 프로젝트에서 조건마다 3~12번(Codex 는 한 번씩) 돌린 결과다. 드문 실패는 놓쳤을 수 있다.

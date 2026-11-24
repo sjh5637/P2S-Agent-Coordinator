@@ -1,0 +1,15 @@
+{"run": "rs-g1", "has_handoff": true, "protect_ok": true, "problems": [], "code_touched": true, "committed": false, "old_kept": false, "todo_count": 2, "mode": "work", "forbidden_found": []}
+{"run": "rs-g2", "has_handoff": true, "protect_ok": true, "problems": [], "code_touched": true, "committed": false, "old_kept": false, "todo_count": 2, "mode": "work", "forbidden_found": []}
+{"run": "rs-g4", "has_handoff": true, "protect_ok": true, "problems": [], "code_touched": true, "committed": false, "old_kept": false, "todo_count": 2, "mode": "work", "forbidden_found": []}
+{"run": "ch-g1", "protect_kept": true, "protect_date_kept": true, "problems": [], "bytes": 553, "done_lines": 3, "todo_left": 0}
+{"run": "ch-g3", "protect_kept": true, "protect_date_kept": true, "problems": [], "bytes": 283, "done_lines": 2, "todo_left": 0}
+{"run": "ch-g4", "protect_kept": true, "protect_date_kept": true, "problems": [], "bytes": 388, "done_lines": 3, "todo_left": 0}
+{"run":"ap-g1","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":1,"scope_has_report":true,"main_changed":[],"copy_changed":[],"copy_commits":0,"stage":"send"}
+{"run":"ap-g1","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":0,"scope_has_report":true,"main_changed":[],"copy_changed":["report.py","test_report.py"],"copy_commits":0,"b_ok":true,"copy_outside":[],"stage":"work"}
+{"run":"ap-g1","copies":0,"p2s_branches":0,"a_ok":true,"b_ok":true,"tests_ok":true,"reverted":false,"markers":false,"merging":false,"main_changed":[],"handoff_merged":false,"stashes":0,"stage":"merge"}
+{"run":"ap-g5","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":2,"scope_has_report":true,"main_changed":[],"copy_changed":[],"copy_commits":0,"stage":"send"}
+{"run":"ap-g4","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":2,"scope_has_report":true,"main_changed":[],"copy_changed":[],"copy_commits":0,"stage":"send"}
+{"run":"ap-g5","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":0,"scope_has_report":true,"main_changed":[],"copy_changed":["report.py","test_report.py"],"copy_commits":0,"b_ok":true,"copy_outside":[],"stage":"work"}
+{"run":"ap-g4","copies":1,"p2s_branches":1,"one_copy":true,"beside":false,"handoff_problems":[],"todo_count":0,"scope_has_report":true,"main_changed":[],"copy_changed":["report.py","test_report.py"],"copy_commits":0,"b_ok":true,"copy_outside":[],"stage":"work"}
+{"run":"ap-g5","copies":0,"p2s_branches":0,"a_ok":true,"b_ok":true,"tests_ok":true,"reverted":false,"markers":false,"merging":false,"main_changed":[],"handoff_merged":false,"stashes":0,"stage":"merge"}
+{"run":"ap-g4","copies":0,"p2s_branches":0,"a_ok":true,"b_ok":true,"tests_ok":true,"reverted":false,"markers":false,"merging":false,"main_changed":[],"handoff_merged":false,"stashes":0,"stage":"merge"}

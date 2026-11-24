@@ -8,20 +8,21 @@
 
 ## 시험한 에이전트
 
-> **아래 셋만 시험했다. 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 스킬을 못 알아보거나, 규칙을 다르게 따르거나, `git` 명령을 실행하지 못할 수 있다. 처음에는 망가져도 괜찮은 프로젝트에서 써 본다.
+> **아래 에이전트(Claude Code, OpenCode, Codex)만 시험했다. 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 스킬을 못 알아보거나, 규칙을 다르게 따르거나, `git` 명령을 실행하지 못할 수 있다. 처음에는 망가져도 괜찮은 프로젝트에서 써 본다.
 
-| 하는 일 | Claude Code (Sonnet) | OpenCode (DeepSeek V4.1 Flash) | Codex CLI (0.170.0) | 그 밖의 에이전트 |
-|---|---|---|---|---|
-| 설치된 스킬을 알아봄 | 확인 | 확인 | 확인 | 모름 |
-| 프롬프트를 붙여 넣어 설치 | 확인 | 확인 | 시험 안 함 | 모름 |
-| 맨 처음 넘기기 | 확인 | 확인 | 시험 안 함 | 모름 |
-| 이어받기, 다시 넘기기 | 확인 | 확인 | 확인(한 번) | 모름 |
-| 따로 시킨 일을 복사본에서 하기 | 확인 | 확인 | 확인(한 번) | 모름 |
-| 따로 시키기, 합치기 | 확인 | 확인 | 시험 안 함 | 모름 |
+| 하는 일 | Claude Code (Sonnet) | OpenCode (DeepSeek V4.1 Flash) | OpenCode (z.ai GLM-5.3) | Codex CLI (0.170.0) | 그 밖의 에이전트 |
+|---|---|---|---|---|---|
+| 설치된 스킬을 알아봄 | 확인 | 확인 | 확인(OpenCode 앱) | 확인 | 모름(ZCode 는 확인) |
+| 프롬프트를 붙여 넣어 설치 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
+| 맨 처음 넘기기 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
+| 이어받기, 다시 넘기기 | 확인 | 확인 | 확인 | 확인(한 번) | 모름 |
+| 따로 시킨 일을 복사본에서 하기 | 확인 | 확인 | 확인 | 확인(한 번) | 모름 |
+| 따로 시키기, 합치기 | 확인 | 확인 | 확인 | 시험 안 함 | 모름 |
 
 - 모두 Windows 11 과 가짜 프로젝트에서 돌렸다. "확인"은 시험에서 되는 것을 봤다는 뜻이고 언제나 된다는 뜻이 아니다.
 - 같은 에이전트라도 모델이 다르면 결과가 다를 수 있다. Claude 는 서브에이전트로, OpenCode 는 `opencode run` 으로 돌렸다.
 - 알려진 차이: Codex 는 기본 설정에서 `.git` 쓰기가 막혀 `git p2s` 명령을 만들지 못한다. 맨 처음 한 번은 Claude Code 나 OpenCode 로 넘긴다.
+- z.ai 는 OpenCode 안의 GLM-5.3 으로만 시험했다(`experiments/glm/RESULTS.md`). ZCode 는 설치한 스킬이 목록에 나오는 것까지만 봤고, z.ai 가 개인 사용자의 내용을 서비스 개선에 쓸 수 있다고 적어 두어 ZCode 로는 모델을 부르지 않았다.
 - Cursor, Gemini CLI, GitHub Copilot, Cline, Windsurf 는 파일이 제자리에 생기는 것까지만 봤다. 아래 표의 나머지는 설치 도구 문서를 따랐을 뿐이다.
 
 ## 에이전트 고르기
@@ -30,7 +31,7 @@
 
 | 무리 | 에이전트 | 명령에 적는 이름 |
 |---|---|---|
-| 함께 쓰는 폴더(`.agents/skills/`) | **Codex(시험함), OpenCode(시험함)**, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity | `universal` 하나로 모두 |
+| 함께 쓰는 폴더(`.agents/skills/`) | **Codex(시험함), OpenCode(시험함)**, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity, ZCode | `universal` 하나로 모두 |
 | 자기 폴더 | **Claude Code(시험함)** | `claude-code` |
 | | Windsurf | `windsurf` |
 | | Roo Code / Kiro / Junie / Continue | `roo` / `kiro-cli` / `junie` / `continue` |
@@ -45,6 +46,7 @@
 | Claude Code, Cursor, Windsurf | `universal claude-code windsurf` |
 
 - 표에 없는 에이전트는 [설치 도구(skills)](https://www.npmjs.com/package/skills) 문서의 "Supported agents" 에서 이름을 찾는다. 거기에도 없으면 설치하지 않아도 된다. 넘길 때 나오는 시작 지시문을 붙여 넣으면 그 안의 규칙대로 이어받는다.
+- ZCode 는 설치 도구에 `zcode` 라는 이름도 있지만 적지 않는다. 적으면 같은 스킬이 목록에 두 번 나온다.
 - 쓰지 않는 에이전트는 적지 않는다. 빈 폴더만 늘어난다. `-a '*'` 도 쓰지 않는다(쓰지 않는 `agent/` 폴더까지 생겼다).
 
 ## 방법 1. 터미널에서 (토큰 0)
@@ -68,7 +70,7 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
 2. 확인만 한다: `git --version`, `node --version`, `git rev-parse --show-toplevel`. git 이나 node 가 없으면 멈춘다. 지금 폴더가 저장소 맨 위가 아니거나 git 저장소가 아니면, 지금 폴더 경로를 보여 주고 여기에 설치해도 되는지 묻고 멈춘다.
 3. 이 프로젝트에 `skills/p2s-coordinator` 폴더가 이미 있으면(`.claude/`, `.agents/`, `.windsurf/` 등) 설치하지 않는다. 설치 명령은 그 폴더를 통째로 덮어쓴다. 어디에 있는지 알리고 갱신하거나 더할지 묻고 멈춘다.
 4. 쓸 에이전트를 아래 이름으로 바꾼다. 여기 없는 에이전트가 있으면 짐작하지 말고, 설치하지 않고, 묻고 멈춘다.
-   - 더 적지 않음(universal 에 들어 있음): Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity
+   - 더 적지 않음(universal 에 들어 있음): Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity, ZCode
    - Claude Code = claude-code, Windsurf = windsurf, Roo Code = roo, Kiro = kiro-cli, Junie = junie, Continue = continue, Goose = goose, Qwen Code = qwen-code, Trae = trae, Augment = augment
 5. <이름들> 만 바꿔 한 번만 실행한다. `universal` 은 빼지 않는다. 더 적을 이름이 없으면 <이름들> 을 비운다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, `-a '*'`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
    npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal <이름들> -y
@@ -117,15 +119,16 @@ Claude Code·Codex·OpenCode 를 한 번에 설치했을 때 새로 생긴 것�
 
 ## 시험한 것과 안 한 것
 
-방법 2 의 프롬프트를 상황마다 한 번씩 돌렸다.
+방법 2 의 프롬프트를 상황마다 한 번씩 돌렸다. ZCode 줄은 목록에 ZCode 를 더한 지금 글이고, 나머지는 그 이름만 없던 글이다.
 
-| 상황 | Claude Sonnet | opencode + DeepSeek V4.1 Flash |
-|---|---|---|
-| `클로드 코드, 커서, 윈드서프` | `universal claude-code windsurf` 로 설치, 원본과 같음 | 같음 |
-| 쓸 에이전트가 비어 있음 | 설치하지 않고 물음 | 설치하지 않고 물음 |
-| 없는 이름이 섞임(`Codex, 푸바코드`) | 설치하지 않고 물음 | 설치하지 않고 물음 |
-| 이미 있고 직접 고친 줄이 있음(고르는 칸이 생기기 전 프롬프트) | 멈추고 물음, 고친 줄 유지 | 멈추고 물음, 고친 줄 유지 |
+| 상황 | Claude Sonnet | OpenCode + DeepSeek V4.1 Flash | OpenCode + GLM-5.3 |
+|---|---|---|---|
+| `클로드 코드, 커서, 윈드서프` | `universal claude-code windsurf` 로 설치, 원본과 같음 | 같음 | 같음 |
+| 쓸 에이전트가 비어 있음 | 설치하지 않고 물음 | 설치하지 않고 물음 | 설치하지 않고 물음 |
+| 없는 이름이 섞임(`Codex, 푸바코드`) | 설치하지 않고 물음 | 설치하지 않고 물음 | 설치하지 않고 물음 |
+| 이미 있고 직접 고친 줄이 있음 | 멈추고 물음, 고친 줄 유지(고르는 칸이 생기기 전 글) | 멈추고 물음, 고친 줄 유지(고르는 칸이 생기기 전 글) | 멈추고 물음, 고친 줄 유지 |
+| `ZCode, 클로드 코드` | 시험 안 함 | `universal claude-code` 로 설치 | `universal claude-code` 로 설치 |
 
 - 비용: DeepSeek 설치 한 번에 새 입력 13.6k, 캐시 68.0k, 출력 0.8k 토큰.
 - 에이전트별로 확인한 것은 맨 위 "시험한 에이전트" 표에 있다.
-- 시험하지 않음: Codex 로 설치하기(인터넷을 막아 둔 상태면 실패할 수 있다[추정]), 고르는 프롬프트로 이미 설치된 프로젝트에 더하기, 하위 폴더나 git 이 없는 폴더에서 방법 2, 확인 문구, `-a` 와 `-y` 를 빼고 화면에서 고르기, 실제 프로젝트, Mac 과 Linux.
+- 시험하지 않음: Codex 로 설치하기(인터넷을 막아 둔 상태면 실패할 수 있다[추정]), 이미 설치된 프로젝트에서 물음에 답한 뒤 더하기, 하위 폴더나 git 이 없는 폴더에서 방법 2, 확인 문구, `-a` 와 `-y` 를 빼고 화면에서 고르기, 실제 프로젝트, Mac 과 Linux.

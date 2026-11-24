@@ -1,5 +1,7 @@
 # P2S Agent Coordinator
 
+> **This page describes the old product (kept in `backup/`). Do not install from it.** To install the current skill, `p2s-coordinator`, follow [skill/INSTALL.ko.md](skill/INSTALL.ko.md). What it does: [skill/README.md](skill/README.md).
+
 [한국어 안내서](README.ko.md)
 
 ## Overview

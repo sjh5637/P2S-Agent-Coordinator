@@ -1,5 +1,7 @@
 # P2S Agent Coordinator
 
+> **이 글은 옛 제품(`backup/` 에 보관) 설명이다. 이 글대로 설치하지 않는다.** 지금 스킬 `p2s-coordinator` 설치는 [skill/INSTALL.ko.md](skill/INSTALL.ko.md), 쓰는 법은 [skill/README.md](skill/README.md).
+
 [English guide](README.md)
 
 ## Overview

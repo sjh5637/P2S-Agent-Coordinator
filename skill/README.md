@@ -23,10 +23,12 @@
 
 ## 설치 (프로젝트마다)
 
+에이전트에게 붙여 넣는 설치 프롬프트, 위험, 시험 결과는 [INSTALL.ko.md](INSTALL.ko.md) 에 있다. 프로젝트마다 한 번만 설치하고 에이전트별로 따로 설치하지 않는다.
+
 프로젝트 맨 위 폴더에서 실행한다. Git 과 Node.js 가 필요하다.
 
 ```text
-npx -y skills add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a claude-code codex opencode -y
 ```
 
 - `-s p2s-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.

@@ -111,7 +111,7 @@ def one(d, la, lb, kind):
 
 
 SETS = []
-for kind, stores in (("hard", ("text", "table", "sqlite", "each", "lean")), ("same", ("text", "table", "sqlite", "each", "lean"))):
+for kind, stores in (("hard", ("text", "table", "sqlite", "each", "lean", "skill")), ("same", ("text", "table", "sqlite", "each", "lean", "skill"))):
     if want and kind != want:
         continue
     old = OLD / ("logs" if kind == "hard" else "logs-same")

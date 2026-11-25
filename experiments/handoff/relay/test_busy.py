@@ -18,16 +18,24 @@ class BusyBase(Base):
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         return p.communicate()[0] if wait else p
 
+    def rows(self):
+        """표의 줄들: 파일, 누가, 이름, 할 일, 시각, 상태"""
+        p = self.repo / ".p2s" / "busy.tsv"
+        return [x.split("\t") for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
     def marks(self):
-        d = self.repo / ".p2s" / "busy"
-        return sorted(p.name for p in d.iterdir() if not p.name.startswith("done-")) if d.exists() else []
+        return sorted({x[1] for x in self.rows() if x[5] == "work"})
+
+    def set_at(self, me, seconds):
+        L = self.rows()
+        for x in L:
+            if x[1] == me:
+                x[4] = str(int(x[4]) - seconds)
+        (self.repo / ".p2s" / "busy.tsv").write_bytes("".join("\t".join(x) + "\n" for x in L).encode("utf-8"))
 
     def age(self, me, minutes):
         """표시한 지 오래된 것처럼 꾸민다."""
-        p = self.repo / ".p2s" / "busy" / me
-        L = p.read_text(encoding="utf-8").split("\n")
-        L[0] = str(int(L[0]) - minutes * 60)
-        p.write_bytes("\n".join(L).encode("utf-8"))
+        self.set_at(me, minutes * 60)
         old = time.time() - minutes * 60
         for f in self.repo.rglob("*"):
             if f.is_file() and ".git" not in f.parts and ".p2s" not in f.parts:
@@ -93,25 +101,69 @@ class MarkTest(BusyBase):
         self.assertEqual(self.marks(), [])
         self.assertIn("작업 중인 에이전트 없음", self.run_as("A", "busy"))
 
+    def test_one_row_per_file_is_written_and_erased(self):
+        self.run_as("A", "busy", "a.txt", "b.txt", "가")
+        self.assertEqual([x[0] for x in self.rows()], ["a.txt", "b.txt"])
+        self.run_as("A", "busy", "c.txt")
+        self.run_as("A", "busy", "a.txt")
+        self.assertEqual([(x[0], x[3]) for x in self.rows()], [("a.txt", "가"), ("b.txt", "가"), ("c.txt", "가")])
+        self.run_as("A", "free")
+        self.assertEqual(self.rows(), [])
+
+    def test_odd_names(self):
+        names = ["it's.txt", "a;b.txt", "[id].js", "한글 이름.txt", "x%y.txt", "엔드&.md"]
+        for n in names:
+            self.write(n, "x\n")
+        out = self.run_as("A", "busy", *names, "그의 '작은' 일; 100% C:\\새로\\t 하기\t\n둘째 줄")
+        self.assertIn("표시함", out)
+        self.assertEqual(sorted(x[0] for x in self.rows()), sorted(names))
+        out = self.run_as("B", "busy", *names)
+        self.assertNotIn("표시함", out)
+        self.assertIn("그의 '작은' 일; 100% C:\\새로\\t 하기 둘째 줄", out)
+        self.assertEqual({len(x) for x in self.rows()}, {6})
+        self.assertNotIn("겹침", self.run_as("B", "busy", "i.js"))  # [id].js 는 무늬가 아니다
+
+    def test_a_dead_holder_of_the_lock_does_not_block_the_rest(self):
+        # 잠금을 잡은 채 죽은 명령. 5초쯤 뒤 걷어 내고 간다
+        self.run_as("A", "busy", "a.txt", "가")
+        for by in ("999999 1\n", None):
+            d = self.repo / ".p2s" / "busy.tsv.lock"
+            d.mkdir()
+            if by:
+                (d / "by").write_text(by, encoding="utf-8")
+            t = time.time()
+            self.assertIn("표시함: b.txt", self.run_as("B", "busy", "b.txt", "나"))
+            self.assertLess(time.time() - t, 40)
+            self.assertFalse(d.exists())
+            self.run_as("B", "free")
+        self.assertEqual(self.marks(), ["A"])
+
     def test_nothing_piles_up(self):
         # 이어달리기를 안 쓰는 곳에서는 끝난 표시가 하나도 남지 않는다. 쓰는 곳에서도 다음 기록이나 두 시간 뒤면 없어진다
-        d = self.repo / ".p2s" / "busy"
         for me in ("A", "B", "C"):
             self.run_as(me, "busy", f"{me}.txt", "일")
             self.run_as(me, "free")
-        self.assertEqual(list(d.iterdir()), [])
+        self.assertEqual(self.rows(), [])
         self.run_as("A", "record")
         self.run_as("B", "busy", "b.txt")
         self.run_as("B", "free")
-        self.assertEqual([p.name for p in d.iterdir()], ["done-B"])
-        old = time.time() - 3 * 3600
-        os.utime(d / "done-B", (old, old))
+        self.assertEqual([(x[1], x[5]) for x in self.rows()], [("B", "done")])
+        self.set_at("B", 3 * 3600)
         self.run_as("C", "busy", "c.txt")
         self.run_as("C", "free")
-        self.assertEqual([p.name for p in d.iterdir()], ["done-C"])
+        self.assertEqual([(x[1], x[5]) for x in self.rows()], [("C", "done")])
         self.run_as("A", "find")
-        self.assertEqual(list(d.iterdir()), [])
+        self.assertEqual(self.rows(), [])
         self.assertEqual([p.name for p in (self.repo / ".p2s").glob("t[0-9]*")], [])
+
+    def test_old_leftovers_of_dead_commands_are_cleaned(self):
+        self.run_as("A", "busy", "a.txt", "가")
+        old, new = self.repo / ".p2s" / "t123.db", self.repo / ".p2s" / "t124.db"
+        for p in (old, new):
+            p.write_text("x", encoding="utf-8")
+        os.utime(old, (time.time() - 3 * 3600,) * 2)
+        self.run_as("A", "free")
+        self.assertEqual([old.exists(), new.exists()], [False, True])
 
     def test_leaves_no_trace(self):
         before = sorted(p.relative_to(self.repo).as_posix() for p in (self.repo / ".git").rglob("*") if p.is_file())
@@ -126,9 +178,8 @@ class MarkTest(BusyBase):
             ps = [self.run_as(me, "busy", f"f{i}.txt", "동시에", wait=False) for me in ("A", "B", "C")]
             outs = [p.communicate()[0] for p in ps]
             got = [o for o in outs if f"표시함: f{i}.txt" in o]
-            self.assertLessEqual(len(got), 1, outs)
-            holders = [m for m in self.marks() if f"f{i}.txt" in (self.repo / ".p2s" / "busy" / m).read_text(encoding="utf-8")]
-            self.assertEqual(len(holders), len(got), outs)
+            self.assertEqual(len(got), 1, outs)
+            self.assertEqual(len([x for x in self.rows() if x[0] == f"f{i}.txt"]), 1, outs)
             self.run_as("A", "free", "all")
 
     def test_stale_mark_is_told_apart(self):
@@ -239,7 +290,7 @@ class WithRelayTest(BusyBase):
         self.assertIn("작업 중", out)
         self.assertIn("색 바꾸기", out)
         self.assertIn("a.txt", out)
-        self.assertNotIn("a.txt", (self.repo / ".p2s" / "busy" / "A").read_text(encoding="utf-8"))
+        self.assertEqual([x[0] for x in self.rows() if x[1] == "A"], ["test"])
 
     def test_alone_start_says_nothing_about_it(self):
         self.write("HANDOFF.md", self.HAND)

@@ -66,6 +66,8 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
 작업 중 표시에서 알아 둘 것:
 
 - 지금 하는 것만 적고 끝나면 지운다. 쌓이지 않는다. 이어받은 에이전트는 저절로 표시하고 푼다.
+- 표 하나(`.p2s/busy.tsv`)에 적는다. 한 줄이 파일 하나의 상태다(파일, 누가, 이름, 할 일, 시각, 상태). 고치기 시작하면 줄이 생기고 끝나면 없어진다. 따로 깔 것은 없다. 사람도 에이전트도 손으로 쓰지 않고 `git p2s` 가 채운다. 프로젝트의 모든 파일이 아니라 지금 고치는 것만 들어 있다.
+- 새 파일은 만들기 전에 이름으로 표시한다(`git p2s busy theme.js`). 폴더째(`git p2s busy src/`)나 무늬(`'*.css'`)로 표시하면 그 안에 나중에 생기는 파일도 막힌다. 표시 없이 생긴 파일은 표에 저절로 들어오지 않고, 다른 에이전트에게 "표시 없이 10분 안에 바뀐 파일"로 알려 준다.
 - 스킬이 없는 에이전트에는 이렇게 시킨다: "고치기 전에 `git p2s busy <고칠 파일들> "<할 일>"` 을 하고 나온 대로 해 줘. 다 하면 `git p2s free`."
 - 막는 장치가 아니라 약속이다. 표시를 안 하는 에이전트가 있으면 10분 안에 바뀐 파일을 알려 줄 뿐이다.
 - 15분 넘게 고친 것이 없는 표시는 멈춘 것으로 보고 알린다. 에이전트가 스스로 풀지 않는다.
@@ -105,6 +107,6 @@ check: 실제 성적 파일로 돌려 보지 않음
 - 시험함: Claude Sonnet, opencode + DeepSeek V4.1 Flash. 넘기기, 이어받기(파일 125개·보호 30개까지), 세 번 연달아 넘기기, 보호 풀기, 저장소가 아닌 폴더(비밀 파일이 섞인 폴더, 다른 저장소를 품은 폴더 포함).
 - OpenCode + z.ai GLM-5.3: 설치, 넘기기, 이어받기를 조건마다 3번(설치는 1번) 시험함(`experiments/glm/RESULTS.md`). ZCode 앱에서는 스킬이 목록에 나오는 것까지만 봄.
 - Codex CLI: 이어받기·다시 넘기기를 시험함(`experiments/records/RESULTS.md`, `experiments/calc-3d/RESULTS.md`).
-- 작업 중 표시: OpenCode(DeepSeek) 둘 18쌍, Claude 와 DeepSeek 2쌍(`experiments/busy/RESULTS.md`).
+- 작업 중 표시: OpenCode(DeepSeek) 둘 18쌍, Claude 와 DeepSeek 2쌍(`experiments/busy/RESULTS.md`). 저장을 표로 바꾼 뒤 DeepSeek 둘 12쌍(`experiments/busy-db/RESULTS.md`).
 - 시험하지 않음: 그 밖의 에이전트, Codex 로 맨 처음 넘기기·합치기, git 이 설치되지 않은 컴퓨터, 실제 프로젝트, 수백 단계짜리 긴 작업, 대화가 요약돼 앞 내용이 사라진 뒤 넘기는 경우.
 - 모두 가짜 프로젝트에서 조건마다 3~12번(Codex 는 한 번씩) 돌린 결과다. 드문 실패는 놓쳤을 수 있다.

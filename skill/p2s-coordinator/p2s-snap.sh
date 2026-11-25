@@ -76,8 +76,8 @@ show_log() {
     }'
 }
 
-# 작업 중 표시. 에이전트(대화)마다 .p2s/busy/ 에 파일 하나: 시각, 이름, 할 일, 고치는 파일들. 끝나면 지운다
-b=$s/busy
+# 작업 중 표시. 표 하나(.p2s/busy.tsv)의 한 줄이 파일 하나의 상태다. 탭으로 나눈 여섯 칸:
+# 파일, 누가, 이름, 할 일, 시각, 상태(work 고치는 중 / done 끝났지만 다음 기록까지 남김). 고치기 시작하면 쓰고 끝나면 지운다
 T=$s/t$$
 wpwd() { pwd -W 2>/dev/null || pwd; }
 if [ -n "$P2S_ME" ]; then me=$P2S_ME; who=$P2S_ME
@@ -86,6 +86,8 @@ elif [ -n "$CODEX_THREAD_ID" ]; then me=$CODEX_THREAD_ID; who="codex ${me#"${me%
 elif [ -n "$CLAUDE_CODE_SESSION_ID" ]; then me=$CLAUDE_CODE_SESSION_ID; who="claude ${me#"${me%????}"}"
 else me=noname; who="이름 모름"; fi
 mf=$(printf '%s' "$me" | tr -c 'A-Za-z0-9._-' '_')
+now=$(date +%s)
+now0=$now
 # 저장소 맨 위에서 본 경로로(역슬래시, 절대 경로, ./, 끝의 / 를 정리)
 rel() {
   x=$(printf '%s' "$1" | tr '\\' '/')
@@ -102,61 +104,92 @@ rel() {
   case "$x" in ''|.) x='*' ;; esac
   printf '%s\n' "$x"
 }
-# 겹치나(같은 파일, 한쪽이 폴더, * 무늬)
-same() {
-  case "$1" in "$2"|"$2"/*) return 0 ;; esac
-  case "$2" in "$1"/*) return 0 ;; esac
-  case "$1" in *\**) case "$2" in $1) return 0 ;; esac ;; esac
-  case "$2" in *\**) case "$1" in $2) return 0 ;; esac ;; esac
-  return 1
+B=$s/busy.tsv
+# 잡은 쪽이 바뀌지 않은 채 5초가 지나면 잡은 채 죽은 것으로 보고 걷어 낸다(붐벼서 오래 기다리는 것과 가린다)
+lock() {
+  i=0; h0=-
+  until mkdir "$B.lock" 2>/dev/null; do
+    h=
+    read -r h 2>/dev/null < "$B.lock/by" || true
+    if [ "$h" = "$h0" ]; then i=$((i + 1)); else i=0; h0=$h; fi
+    if [ $i -gt 50 ]; then rm -rf "$B.lock"; i=0; fi
+    sleep 0.1
+  done
+  echo "$$ $now" > "$B.lock/by"
 }
-others() { for o in "$b"/*; do case "${o##*/}" in '*'|done-*|"$mf") ;; *) printf '%s\n' "$o" ;; esac; done; }
+unlock() { rm -rf "$B.lock"; }
+dump() { cat "$B" 2>/dev/null || true; }
+# $T.want 의 파일 가운데 남과 안 겹치는 것을 쓰고($T.got), 겹치는 것을 $T.hit·$T.hitby 에 적는다. 바뀐 표는 $T.db
+claim() {
+  lock
+  touch "$B"
+  : > "$T.got"; : > "$T.hit"; : > "$T.hitby"; : > "$T.db"
+  P2S_T=$1 P2S_W=$who awk -v BINMODE=3 -F '\t' -v me="$mf" -v now="$(date +%s)" -v base="$T" '
+    function glob(p, x,   n, z, i, k) {
+      if (!index(p, "*")) return 0
+      n = split(p, z, "[*]")
+      if (substr(x, 1, length(z[1])) != z[1]) return 0
+      x = substr(x, length(z[1]) + 1)
+      for (i = 2; i < n; i++) if (z[i] != "") { k = index(x, z[i]); if (!k) return 0; x = substr(x, k + length(z[i])) }
+      return length(x) >= length(z[n]) && substr(x, length(x) - length(z[n]) + 1) == z[n]
+    }
+    function same(a, b) { return a == b || index(a, b "/") == 1 || index(b, a "/") == 1 || glob(a, b) || glob(b, a) }
+    BEGIN { OFS = "\t" }
+    FILENAME == ARGV[1] { row[++n] = $0; p[n] = $1; m[n] = $2; at[n] = $5; st[n] = $6; if ($2 == me && $6 == "work") task = $4; next }
+    !dup[$0]++ {
+      by = ""
+      for (i = 1; i <= n; i++) if (m[i] != me && st[i] == "work" && same($0, p[i])) by = m[i]
+      if (by != "") { print $0 > (base ".hit"); print by > (base ".hitby") }
+      else { print $0 > (base ".got"); mine[$0] = 1; add[++k] = $0 }
+    }
+    END {
+      if (ENVIRON["P2S_T"] != "") task = ENVIRON["P2S_T"]
+      for (i = 1; i <= n; i++) {
+        $0 = row[i]
+        if (m[i] == me && st[i] == "work" && $4 != task) $4 = task
+        if (m[i] == me && (p[i] in mine)) { $0 = p[i] "\t" me "\t" ENVIRON["P2S_W"] "\t" task "\t" (st[i] == "work" ? at[i] : now) "\twork"; delete mine[p[i]] }
+        print > (base ".db")
+      }
+      for (i = 1; i <= k; i++) if (add[i] in mine) print add[i], me, ENVIRON["P2S_W"], task, now, "work" > (base ".db")
+    }' "$B" "$T.want"
+  cp "$T.db" "$T.new"
+  mv -f "$T.new" "$B"
+  unlock
+}
+# del mine|all [done]: 줄을 지운다. done 이면 done 으로 바꿔 남긴다. 두 시간 지난 done 과, 도중에 죽은 명령이 남긴 임시 파일도 지운다
+del() {
+  find "$s" -maxdepth 1 -name 't[0-9]*.*' -mmin +120 -exec rm -f {} + 2>/dev/null || true
+  if [ ! -s "$B" ]; then return 0; fi
+  lock
+  awk -v BINMODE=3 -F '\t' -v me="$mf" -v now="$(date +%s)" -v w="$1" -v keep="$2" '
+    BEGIN { OFS = "\t" }
+    $6 == "done" && now - $5 > 7200 { next }
+    $6 == "work" && (w == "all" || $2 == me) { if (keep == "") next; $6 = "done"; $5 = now }
+    { print }' "$B" > "$T.new"
+  mv -f "$T.new" "$B"
+  unlock
+}
+tidy() { if grep -q 'done$' "$B" 2>/dev/null; then lock; awk -v BINMODE=3 -F '\t' '$6 != "done"' "$B" > "$T.new"; mv -f "$T.new" "$B"; unlock; fi; }
+paths() { awk -F '\t' -v me="$1" '$2 == me && $6 == "work" { print $1 }' "$T.db"; }
+others() { dump > "$T.db"; awk -F '\t' -v me="$mf" '$2 != me && $6 == "work" && !s[$2]++ { print $2 }' "$T.db"; }
 # 15분 안에 표시했거나 그 파일이 바뀌었으면 일하는 중이다
 fresh() {
-  x=$(sed -n 1p "$1" 2>/dev/null)
-  if [ $(($(date +%s) - ${x:-0})) -lt 900 ]; then return 0; fi
-  sed 1,3d "$1" 2>/dev/null | while IFS= read -r f; do
+  x=$(awk -F '\t' -v me="$1" '$2 == me && $6 == "work" && $5 > t { t = $5 } END { print t + 0 }' "$T.db")
+  if [ $((now - x)) -lt 900 ]; then return 0; fi
+  paths "$1" | while IFS= read -r f; do
     case "$f" in '*') set -- . ;; *'*'*) set -- $f ;; *) set -- "$f" ;; esac
     find "$@" '(' -name .git -o -name .p2s -o -name node_modules ')' -prune -o -type f -mmin -15 -print 2>/dev/null | head -n 1
   done | grep -q .
 }
 tell() {
-  x=$(sed -n 1p "$1" 2>/dev/null)
-  k=$((($(date +%s) - ${x:-0}) / 60))
-  printf '%s' "- $(sed -n 2p "$1") \"$(sed -n 3p "$1")\" ${k}분 전 표시: $(sed 1,3d "$1" | tr '\n' ' ')"
+  awk -F '\t' -v me="$1" -v now="$now" '$2 == me && $6 == "work" { w = $3; k = $4; if (!t || $5 < t) t = $5; p = p $1 " " }
+    END { printf "- %s \"%s\" %d분 전 표시: %s", w, k, (now - t) / 60, p }' "$T.db"
   if fresh "$1"; then echo; else echo "(멈춘 것 같다. 15분 넘게 고친 것이 없다. 스스로 풀지 말고 사용자에게 묻는다. 물을 수 없으면 건드리지 않고 알린다)"; fi
 }
-lock() { i=0; until mkdir "$b.lock" 2>/dev/null; do i=$((i + 1)); if [ $i -gt 50 ]; then rmdir "$b.lock" 2>/dev/null || true; i=0; fi; sleep 0.1; done; }
-unlock() { rmdir "$b.lock" 2>/dev/null || true; }
-# $T.want 의 파일 가운데 남과 안 겹치는 것을 내 것으로 표시하고($T.got), 겹치는 것을 $T.hit 에 적는다
-claim() {
-  mkdir -p "$b"
-  lock
-  : > "$T.got"; : > "$T.hit"
-  others > "$T.others"
-  while IFS= read -r f; do
-    z=
-    while IFS= read -r o; do
-      sed 1,3d "$o" > "$T.theirs" 2>/dev/null || continue
-      while IFS= read -r g; do if same "$f" "$g"; then z=$o; fi; done < "$T.theirs"
-    done < "$T.others"
-    if [ -n "$z" ]; then printf '%s\n' "$f" >> "$T.hit"; printf '%s\n' "$z" >> "$T.hitby"; else printf '%s\n' "$f" >> "$T.got"; fi
-  done < "$T.want"
-  if [ -s "$T.got" ]; then
-    if [ ! -f "$b/$mf" ]; then printf '%s\n%s\n%s\n' "$(date +%s)" "$who" "$1" > "$b/$mf"
-    elif [ -n "$1" ]; then P2S_T=$1 awk -v BINMODE=3 'NR != 3 { print } NR == 3 { print ENVIRON["P2S_T"] }' "$b/$mf" > "$T.mine" && cat "$T.mine" > "$b/$mf"; fi
-    while IFS= read -r f; do if ! grep -qxF -- "$f" "$b/$mf"; then printf '%s\n' "$f" >> "$b/$mf"; fi; done < "$T.got"
-  fi
-  unlock
-  rm -f "$T.theirs" "$T.mine"
-}
-# 끝난 사람의 파일을 잠깐 남겨, 다음 find 가 그 일을 사용자 것으로 보지 않게 한다
-drop() {
-  if [ -f "$1" ] && [ -s "$v" ]; then sed 1,3d "$1" >> "$b/done-${1##*/}"; fi
-  rm -f "$1"
-  find "$b" -name 'done-*' -mmin +120 -exec rm -f {} + 2>/dev/null || true
-}
-free() { if [ -f "$b/$mf" ]; then lock; drop "$b/$mf"; unlock; fi; }
+# 끝난 파일은, 이어달리기를 쓰는 곳에서만 잠깐 남겨 다음 find 가 그 일을 사용자 것으로 보지 않게 한다
+keep() { if [ -s "$v" ]; then echo done; fi; }
+free() { del mine "$(keep)"; }
+skips() { dump | awk -F '\t' -v me="$mf" '$2 != me { print $1 }'; }
 
 case "$1" in
   busy|wait)
@@ -175,31 +208,23 @@ case "$1" in
         *) if [ $cmd = wait ]; then sec=$a; else printf '%s\n' "$f" >> "$T.want"; fi ;;
       esac
     done
-    if [ $cmd = busy ]; then
-      # 표시를 안 하는 에이전트도 있다
-      git -c core.quotepath=off ls-files -mo --exclude-standard | head -n 200 | while IFS= read -r f; do
-        if [ "$f" != HANDOFF.md ] && ! { cat "$b"/* 2>/dev/null | grep -qxF -- "$f"; } && [ -n "$(find "$f" -mmin -10 2>/dev/null)" ]; then printf '%s ' "$f"; fi
-      done > "$T.recent"
-    fi
-    rm -f "$T.hitby"
     if [ -s "$T.want" ]; then
-      i0=$(date +%s)
+      i0=$now
       while :; do
-        rm -f "$T.hitby"
         claim "$t"
+        now=$(date +%s)
         if [ $cmd = busy ] || [ ! -s "$T.hit" ]; then break; fi
         live=
         sort -u "$T.hitby" > "$T.by"
         while IFS= read -r o; do if fresh "$o" 2>/dev/null; then live=1; fi; done < "$T.by"
-        if [ -z "$live" ] || [ $(($(date +%s) - i0)) -ge "$sec" ]; then break; fi
+        if [ -z "$live" ] || [ $((now - i0)) -ge "$sec" ]; then break; fi
         cp "$T.hit" "$T.want"
         sleep 3
       done
-      if [ -s "$T.got" ] || [ $cmd = wait ]; then
-        if [ -f "$b/$mf" ]; then
-          if [ $cmd = wait ] && [ ! -s "$T.hit" ]; then echo "비었다. 다른 에이전트가 고쳤을 수 있으니 다시 읽고 고친다."; fi
-          echo "표시함: $(sed 1,3d "$b/$mf" | tr '\n' ' ')(여기 없는 파일을 고치게 되면 먼저 다시 git p2s busy <파일>. 시험 파일도. 끝나면 git p2s free)"
-        fi
+      paths "$mf" > "$T.mine"
+      if [ -s "$T.mine" ] && { [ -s "$T.got" ] || [ $cmd = wait ]; }; then
+        if [ $cmd = wait ] && [ ! -s "$T.hit" ]; then echo "비었다. 다른 에이전트가 고쳤을 수 있으니 다시 읽고 고친다."; fi
+        echo "표시함: $(tr '\n' ' ' < "$T.mine")(여기 없는 파일을 고치게 되면 먼저 다시 git p2s busy <파일>. 시험 파일도. 끝나면 git p2s free)"
       fi
       if [ -s "$T.hit" ]; then
         x=$(tr '\n' ' ' < "$T.hit")
@@ -211,19 +236,27 @@ case "$1" in
       fi
     else
       others > "$T.others"
-      if [ -f "$b/$mf" ]; then echo "내가 표시한 것: $(sed 1,3d "$b/$mf" | tr '\n' ' ')"; fi
+      paths "$mf" > "$T.mine"
+      if [ -s "$T.mine" ]; then echo "내가 표시한 것: $(tr '\n' ' ' < "$T.mine")"; fi
       if [ -s "$T.others" ]; then echo "== 다른 에이전트가 작업 중 =="; while IFS= read -r o; do tell "$o"; done < "$T.others"
         echo "고치기 전에 내 것을 표시한다: git p2s busy <고칠 파일들> \"<할 일>\". 겹치는 파일은 git p2s wait <파일들> 로 기다리면 비는 대로 내 것으로 표시된다."
       else echo "작업 중인 에이전트 없음"; fi
     fi
-    if [ -s "$T.recent" ]; then echo "표시 없이 10분 안에 바뀐 파일(내가 고친 것이 아니면 누가 고치는 중일 수 있다): $(cat "$T.recent")"; fi
+    if [ $cmd = busy ]; then
+      # 표시를 안 하는 에이전트도 있다(지금 막 내가 표시한 파일은 표시 전에 바뀌었으면 알린다)
+      touch "$T.got"
+      awk -F '\t' -v me="$mf" -v i0="$now0" 'FILENAME == ARGV[1] { got[$0] = 1; next } !($2 == me && ($1 in got) && $5 >= i0) { print $1 }' "$T.got" "$T.db" > "$T.known"
+      git -c core.quotepath=off ls-files -mo --exclude-standard | head -n 200 | while IFS= read -r f; do
+        if [ "$f" != HANDOFF.md ] && ! grep -qxF -- "$f" "$T.known" && [ -n "$(find "$f" -mmin -10 2>/dev/null)" ]; then printf '%s ' "$f"; fi
+      done > "$T.recent"
+      if [ -s "$T.recent" ]; then echo "표시 없이 10분 안에 바뀐 파일(내가 고친 것이 아니면 누가 고치는 중일 수 있다): $(cat "$T.recent")"; fi
+    fi
     rm -f "$T".*
     exit 0 ;;
   free)
-    if [ "$2" = all ]; then
-      if [ -d "$b" ]; then lock; for o in "$b"/*; do case "${o##*/}" in done-*) ;; *) drop "$o" ;; esac; done; unlock; fi
-      echo "작업 중 표시를 모두 풂"
+    if [ "$2" = all ]; then del all "$(keep)"; echo "작업 중 표시를 모두 풂"
     else free; echo "내 작업 중 표시를 풂"; fi
+    rm -f "$T".*
     exit 0 ;;
   note)
     shift
@@ -374,10 +407,7 @@ fi
 # 두 기록 견주기. HANDOFF.md 와 이 스킬(설치·갱신된 것)은 사용자 수정으로 보지 않는다
 changed() {
   if [ ! -f "$T.skip" ]; then
-    : > "$T.skip"
-    for o in "$b"/*; do
-      case "${o##*/}" in '*'|"$mf"|done-"$mf") ;; done-*) cat "$o" >> "$T.skip" ;; *) sed 1,3d "$o" >> "$T.skip" ;; esac
-    done
+    skips > "$T.skip"
   fi
   x=$1
   y=$2
@@ -566,4 +596,5 @@ case "$1" in
     exit 0 ;;
 esac
 echo "$t" > "$v"
-rm -f "$T".* "$b"/done-* 2>/dev/null || true
+tidy
+rm -f "$T".*

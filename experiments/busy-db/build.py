@@ -5,11 +5,16 @@ table        표 파일 하나(.p2s/busy.tsv). 한 줄이 파일 하나의 상�
 sqlite       진짜 데이터베이스(.p2s/busy.db). 한 행이 파일 하나의 상태
 *-each       파일 하나를 다 고칠 때마다 그 행만 지우고, 기다리는 쪽은 하나라도 비면 바로 받는다
 """
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SKILL = HERE.parents[1] / "skill" / "p2s-coordinator"
+BASE = "44ad810"  # 글 파일로 표시하던 마지막 판. 그 뒤 스킬은 표로 바꿨다
 OUT = HERE / "variants"
+
+
+def old_skill():
+    return subprocess.run(["git", "show", BASE + ":skill/p2s-coordinator/p2s-snap.sh"], cwd=HERE, check=True, capture_output=True).stdout.decode("utf-8")
 
 
 def read(p):
@@ -22,7 +27,7 @@ def cut(text, a, b):
 
 
 def make(store, each):
-    t = read(SKILL / "p2s-snap.sh")
+    t = old_skill()
     head, tail = cut(t, "# 작업 중 표시. 에이전트(대화)마다", "  note)\n")
     body = read(HERE / "common.sh").replace("#STORE#\n", read(HERE / f"store-{store}.sh"))
     if each:
@@ -47,7 +52,7 @@ def lean(store):
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
-    made = {"text": read(SKILL / "p2s-snap.sh"), "table": make("table", 0), "sqlite": make("sqlite", 0), "table-each": make("table", 1),
+    made = {"text": old_skill(), "table": make("table", 0), "sqlite": make("sqlite", 0), "table-each": make("table", 1),
             "sqlite-each": make("sqlite", 1), "table-lean": lean("table"), "sqlite-lean": lean("sqlite")}
     for name, text in made.items():
         p = OUT / f"{name}.sh"

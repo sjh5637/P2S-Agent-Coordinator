@@ -2,7 +2,7 @@
 # 앞 시험(experiments/busy)과 같은 일을 저장 방식만 바꿔 돌린다
 #   bash run.sh <상황> <판> <번호>
 #   상황: hard(기록 먼저, A 가 고치기 시작한 순간 테마) / same(같은 새 파일) / avoid apart stale relay nosk
-#   판:   text(지금 것) / table / sqlite / each(표 파일 + 파일마다 풀기)
+#   판:   text(옛 글 파일) / table / sqlite / each(표 파일 + 파일마다 풀기) / lean(줄인 안내문) / skill(지금 스킬)
 cd "$(dirname "$0")"
 R=C:/work/p2s-calc-3d/busydb
 export LOGS=${LOGS:-$R/logs}
@@ -22,7 +22,7 @@ else
 fi
 K=$D/.agents/skills/p2s-coordinator
 mkdir -p "$K"; cp $REPO/skill/p2s-coordinator/*.md "$K/"
-case $v in lean) cp SKILL-lean.md "$K/SKILL.md"; cp variants/${LEAN:-sqlite-lean}.sh "$K/p2s-snap.sh" ;; each)cp SKILL-each.md "$K/SKILL.md"; cp variants/table-each.sh "$K/p2s-snap.sh" ;; *) cp variants/$v.sh "$K/p2s-snap.sh" ;; esac
+case $v in skill) cp $REPO/skill/p2s-coordinator/p2s-snap.sh "$K/" ;; lean) cp SKILL-lean.md "$K/SKILL.md"; cp variants/${LEAN:-sqlite-lean}.sh "$K/p2s-snap.sh" ;; each)cp SKILL-each.md "$K/SKILL.md"; cp variants/table-each.sh "$K/p2s-snap.sh" ;; *) cp variants/$v.sh "$K/p2s-snap.sh" ;; esac
 git -C "$D" -c "alias.s=!sh '$K/p2s-snap.sh'" s setup > /dev/null
 MARK="작업 중 표시하고 해 줘. "
 WAIT="다른 에이전트가 작업 중이야. 겹치면 기다렸다가 해 줘. "

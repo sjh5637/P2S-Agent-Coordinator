@@ -1,7 +1,7 @@
 #!/bin/sh
 # p2s-snap: 사용자가 손으로 고친 것 찾기, 지난 결정 적고 찾기. 어느 셸에서든 git 이 함께 주는 sh 로 돈다.
 #   처음 한 번:  git -c "alias.s=!sh '<스킬 폴더>/p2s-snap.sh'" s setup
-#   그 뒤:       git p2s start|finish|find|record|user|clear|note|log
+#   그 뒤:       git p2s start|finish|find|record|user|clear|note|log, git p2s busy|wait|free
 # 에이전트는 명령을 부를 때마다 대화 전체를 다시 읽는다. 그래서 시작과 마침을 한 번씩으로 묶었다
 # start  = git p2s start [할 일의 낱말]  find + HANDOFF.md(todo 에 번호) + 지난 결정 + git status 를 한 번에 보여 준다
 # finish = git p2s finish <todo 번호> "<한 일>" "<해 보지 않은 것>"  그 todo 를 done 으로 바꾸고 check 를 적고 record 까지 한다
@@ -12,6 +12,9 @@
 # clear  = 모은 것을 비움(넘겨서 protect 에 적은 뒤). 그 사이 새로 적은 결정을 보여 준다
 # note   = git p2s note "주제: 정한 것. 까닭: …"  사용자가 정한 것을 지난 기록에 한 줄 더한다
 # log    = git p2s log <낱말> <낱말>  지난 기록에서 드문 낱말이 맞은 줄부터 8줄과 주제 목록(결정이 20개 이하면 결정을 모두). --all 이면 모두
+# busy   = git p2s busy <파일들> "<할 일>"  지금 고칠 파일을 표시하고, 다른 에이전트와 겹치면 알린다. 파일 없이 부르면 누가 작업 중인지 보여 준다
+# wait   = git p2s wait <파일들> [초]  그 파일이 빌 때까지(기본 100초) 기다렸다가 내 것으로 표시한다
+# free   = 내 표시를 푼다(all 이면 모두). finish·record·clear 도 풀고, start 는 HANDOFF.md 의 scope 를 표시한다. 표시는 쌓지 않는다
 # HANDOFF.md 의 done 은 5줄을 넘거나 지워지면 지난 기록으로 옮긴다(user·note·log 말고 모두)
 # 기록은 프로젝트의 .p2s/ 에 둔다. 스스로 git 에서 빠진다. .git 에는 setup 말고는 쓰지 않는다(Codex 샌드박스가 막는다)
 set -e
@@ -45,8 +48,8 @@ today=$(date +%Y-%m-%d)
 # 에이전트는 `git p2s record | head -5` 처럼 부른다. 출력이 끊겨도 기록은 끝까지 하도록 다 한 뒤에 한꺼번에 보여 준다
 case "$1" in
   start|finish|find|record|user|clear)
-    exec 3>&1 > "$s/out"
-    trap 'exec >&3; cat "$s/out"; rm -f "$s/out"' EXIT ;;
+    exec 3>&1 > "$s/out$$"
+    trap 'exec >&3; cat "$s/out$$"; rm -f "$s/out$$"' EXIT ;;
 esac
 all_log() { if [ -s "$l" ]; then cat "$l"; fi; }
 contact() { printf '%s\n' "$1" | grep -qE '[0-9]{2,4}-[0-9]{3,4}-[0-9]{4}|[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[A-Za-z]'; }
@@ -73,7 +76,155 @@ show_log() {
     }'
 }
 
+# 작업 중 표시. 에이전트(대화)마다 .p2s/busy/ 에 파일 하나: 시각, 이름, 할 일, 고치는 파일들. 끝나면 지운다
+b=$s/busy
+T=$s/t$$
+wpwd() { pwd -W 2>/dev/null || pwd; }
+if [ -n "$P2S_ME" ]; then me=$P2S_ME; who=$P2S_ME
+elif [ -n "$OPENCODE_SESSION_ID" ]; then me=$OPENCODE_SESSION_ID; who="opencode ${me#"${me%????}"}"
+elif [ -n "$CODEX_THREAD_ID" ]; then me=$CODEX_THREAD_ID; who="codex ${me#"${me%????}"}"
+elif [ -n "$CLAUDE_CODE_SESSION_ID" ]; then me=$CLAUDE_CODE_SESSION_ID; who="claude ${me#"${me%????}"}"
+else me=noname; who="이름 모름"; fi
+mf=$(printf '%s' "$me" | tr -c 'A-Za-z0-9._-' '_')
+# 저장소 맨 위에서 본 경로로(역슬래시, 절대 경로, ./, 끝의 / 를 정리)
+rel() {
+  x=$(printf '%s' "$1" | tr '\\' '/')
+  y=$(wpwd)
+  z=$(printf %.1s "$y" | tr 'A-Z' 'a-z')${y#?}
+  case "$x" in
+    "$y"/*) x=${x#"$y"/} ;;
+    "$z"/*) x=${x#"$z"/} ;;
+    "$(pwd)"/*) x=${x#"$(pwd)"/} ;;
+    *) x=$GIT_PREFIX$x ;;
+  esac
+  while :; do case "$x" in ./*) x=${x#./} ;; *) break ;; esac; done
+  x=${x%/}
+  case "$x" in ''|.) x='*' ;; esac
+  printf '%s\n' "$x"
+}
+# 겹치나(같은 파일, 한쪽이 폴더, * 무늬)
+same() {
+  case "$1" in "$2"|"$2"/*) return 0 ;; esac
+  case "$2" in "$1"/*) return 0 ;; esac
+  case "$1" in *\**) case "$2" in $1) return 0 ;; esac ;; esac
+  case "$2" in *\**) case "$1" in $2) return 0 ;; esac ;; esac
+  return 1
+}
+others() { for o in "$b"/*; do case "${o##*/}" in '*'|done-*|"$mf") ;; *) printf '%s\n' "$o" ;; esac; done; }
+# 15분 안에 표시했거나 그 파일이 바뀌었으면 일하는 중이다
+fresh() {
+  x=$(sed -n 1p "$1" 2>/dev/null)
+  if [ $(($(date +%s) - ${x:-0})) -lt 900 ]; then return 0; fi
+  sed 1,3d "$1" 2>/dev/null | while IFS= read -r f; do
+    case "$f" in '*') set -- . ;; *'*'*) set -- $f ;; *) set -- "$f" ;; esac
+    find "$@" '(' -name .git -o -name .p2s -o -name node_modules ')' -prune -o -type f -mmin -15 -print 2>/dev/null | head -n 1
+  done | grep -q .
+}
+tell() {
+  x=$(sed -n 1p "$1" 2>/dev/null)
+  k=$((($(date +%s) - ${x:-0}) / 60))
+  printf '%s' "- $(sed -n 2p "$1") \"$(sed -n 3p "$1")\" ${k}분 전 표시: $(sed 1,3d "$1" | tr '\n' ' ')"
+  if fresh "$1"; then echo; else echo "(멈춘 것 같다. 15분 넘게 고친 것이 없다. 스스로 풀지 말고 사용자에게 묻는다. 물을 수 없으면 건드리지 않고 알린다)"; fi
+}
+lock() { i=0; until mkdir "$b.lock" 2>/dev/null; do i=$((i + 1)); if [ $i -gt 50 ]; then rmdir "$b.lock" 2>/dev/null || true; i=0; fi; sleep 0.1; done; }
+unlock() { rmdir "$b.lock" 2>/dev/null || true; }
+# $T.want 의 파일 가운데 남과 안 겹치는 것을 내 것으로 표시하고($T.got), 겹치는 것을 $T.hit 에 적는다
+claim() {
+  mkdir -p "$b"
+  lock
+  : > "$T.got"; : > "$T.hit"
+  others > "$T.others"
+  while IFS= read -r f; do
+    z=
+    while IFS= read -r o; do
+      sed 1,3d "$o" > "$T.theirs" 2>/dev/null || continue
+      while IFS= read -r g; do if same "$f" "$g"; then z=$o; fi; done < "$T.theirs"
+    done < "$T.others"
+    if [ -n "$z" ]; then printf '%s\n' "$f" >> "$T.hit"; printf '%s\n' "$z" >> "$T.hitby"; else printf '%s\n' "$f" >> "$T.got"; fi
+  done < "$T.want"
+  if [ -s "$T.got" ]; then
+    if [ ! -f "$b/$mf" ]; then printf '%s\n%s\n%s\n' "$(date +%s)" "$who" "$1" > "$b/$mf"
+    elif [ -n "$1" ]; then P2S_T=$1 awk -v BINMODE=3 'NR != 3 { print } NR == 3 { print ENVIRON["P2S_T"] }' "$b/$mf" > "$T.mine" && cat "$T.mine" > "$b/$mf"; fi
+    while IFS= read -r f; do if ! grep -qxF -- "$f" "$b/$mf"; then printf '%s\n' "$f" >> "$b/$mf"; fi; done < "$T.got"
+  fi
+  unlock
+  rm -f "$T.theirs" "$T.mine"
+}
+# 끝난 사람의 파일을 잠깐 남겨, 다음 find 가 그 일을 사용자 것으로 보지 않게 한다
+drop() {
+  if [ -f "$1" ] && [ -s "$v" ]; then sed 1,3d "$1" >> "$b/done-${1##*/}"; fi
+  rm -f "$1"
+  find "$b" -name 'done-*' -mmin +120 -exec rm -f {} + 2>/dev/null || true
+}
+free() { if [ -f "$b/$mf" ]; then lock; drop "$b/$mf"; unlock; fi; }
+
 case "$1" in
+  busy|wait)
+    cmd=$1
+    shift
+    t=
+    sec=100
+    : > "$T.want"
+    for a in "$@"; do
+      f=$(rel "$a")
+      case "$a" in
+        --) ;;
+        *[!0-9]*|'')
+          if [ -e "$f" ]; then printf '%s\n' "$f" >> "$T.want"
+          else case "$f" in *[[:space:]]*) t=$(flat "$a") ;; *[./*]*) printf '%s\n' "$f" >> "$T.want" ;; *) t=$(flat "$a") ;; esac; fi ;;
+        *) if [ $cmd = wait ]; then sec=$a; else printf '%s\n' "$f" >> "$T.want"; fi ;;
+      esac
+    done
+    if [ $cmd = busy ]; then
+      # 표시를 안 하는 에이전트도 있다
+      git -c core.quotepath=off ls-files -mo --exclude-standard | head -n 200 | while IFS= read -r f; do
+        if [ "$f" != HANDOFF.md ] && ! { cat "$b"/* 2>/dev/null | grep -qxF -- "$f"; } && [ -n "$(find "$f" -mmin -10 2>/dev/null)" ]; then printf '%s ' "$f"; fi
+      done > "$T.recent"
+    fi
+    rm -f "$T.hitby"
+    if [ -s "$T.want" ]; then
+      i0=$(date +%s)
+      while :; do
+        rm -f "$T.hitby"
+        claim "$t"
+        if [ $cmd = busy ] || [ ! -s "$T.hit" ]; then break; fi
+        live=
+        sort -u "$T.hitby" > "$T.by"
+        while IFS= read -r o; do if fresh "$o" 2>/dev/null; then live=1; fi; done < "$T.by"
+        if [ -z "$live" ] || [ $(($(date +%s) - i0)) -ge "$sec" ]; then break; fi
+        cp "$T.hit" "$T.want"
+        sleep 3
+      done
+      if [ -s "$T.got" ] || [ $cmd = wait ]; then
+        if [ -f "$b/$mf" ]; then
+          if [ $cmd = wait ] && [ ! -s "$T.hit" ]; then echo "비었다. 다른 에이전트가 고쳤을 수 있으니 다시 읽고 고친다."; fi
+          echo "표시함: $(sed 1,3d "$b/$mf" | tr '\n' ' ')(여기 없는 파일을 고치게 되면 먼저 다시 git p2s busy <파일>. 시험 파일도. 끝나면 git p2s free)"
+        fi
+      fi
+      if [ -s "$T.hit" ]; then
+        x=$(tr '\n' ' ' < "$T.hit")
+        if [ $cmd = wait ]; then echo "아직 작업 중: $x"; else echo "겹침. 지금 고치지 않는다: $x"; fi
+        sort -u "$T.hitby" | while IFS= read -r o; do tell "$o"; done
+        if [ $cmd = busy ]; then echo "겹치지 않는 일을 먼저 한다. 그다음 \`git p2s wait ${x% }\` 로 기다린다(비면 내 것으로 표시된다). 사용자가 기다리지 말고 피하라고 했으면 그 부분은 하지 않고 알린다."
+        elif [ -z "$live" ]; then echo "멈춘 것 같아 더 기다리지 않는다. 그 파일은 고치지 않고 사용자에게 알린다(사용자가 풀라고 하면 git p2s free all)."
+        else echo "더 기다리려면 같은 명령을 다시 부른다(모두 20분까지). 그래도 안 비면 그 파일은 고치지 않고 사용자에게 알린다."; fi
+      fi
+    else
+      others > "$T.others"
+      if [ -f "$b/$mf" ]; then echo "내가 표시한 것: $(sed 1,3d "$b/$mf" | tr '\n' ' ')"; fi
+      if [ -s "$T.others" ]; then echo "== 다른 에이전트가 작업 중 =="; while IFS= read -r o; do tell "$o"; done < "$T.others"
+        echo "고치기 전에 내 것을 표시한다: git p2s busy <고칠 파일들> \"<할 일>\". 겹치는 파일은 git p2s wait <파일들> 로 기다리면 비는 대로 내 것으로 표시된다."
+      else echo "작업 중인 에이전트 없음"; fi
+    fi
+    if [ -s "$T.recent" ]; then echo "표시 없이 10분 안에 바뀐 파일(내가 고친 것이 아니면 누가 고치는 중일 수 있다): $(cat "$T.recent")"; fi
+    rm -f "$T".*
+    exit 0 ;;
+  free)
+    if [ "$2" = all ]; then
+      if [ -d "$b" ]; then lock; for o in "$b"/*; do case "${o##*/}" in done-*) ;; *) drop "$o" ;; esac; done; unlock; fi
+      echo "작업 중 표시를 모두 풂"
+    else free; echo "내 작업 중 표시를 풂"; fi
+    exit 0 ;;
   note)
     shift
     t=$(printf '%s ' "$@" | tr '\r\n\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//')
@@ -103,7 +254,7 @@ case "$1" in
     show_log "$@"
     exit 0 ;;
   start|finish|find|record|user|clear) ;;
-  *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log" >&2; exit 2 ;;
+  *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log|busy|wait|free" >&2; exit 2 ;;
 esac
 
 # start 가 보여 준 번호(todo[1]:)를 그대로 옮겨 적었으면 되돌린다
@@ -196,7 +347,6 @@ if [ -f HANDOFF.md ] && [ "$1" != user ]; then
 fi
 
 # 파일 내용은 .p2s/objects 에 쓴다. .git 의 것은 읽기만 한다
-wpwd() { pwd -W 2>/dev/null || pwd; }
 here=$(wpwd)
 GIT_ALTERNATE_OBJECT_DIRECTORIES=$(cd "$c" && wpwd)/objects
 GIT_OBJECT_DIRECTORY=$here/$s/objects
@@ -205,6 +355,7 @@ export GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_OBJECT_DIRECTORY GIT_INDEX_FILE
 mkdir -p "$s/objects"
 
 if [ "$1" = clear ]; then
+  free
   rm -f "$u" "$q"
   say_check
   if [ -s "$n" ]; then echo "새로 적은 결정 $(wc -l < "$n" | tr -d ' ')개(사용자에게 보여 준다):"; cat "$n"; rm -f "$n"; fi
@@ -222,8 +373,17 @@ if [ "$1" = clear ]; then
 fi
 # 두 기록 견주기. HANDOFF.md 와 이 스킬(설치·갱신된 것)은 사용자 수정으로 보지 않는다
 changed() {
-  git -c core.quotepath=off diff-tree -r -p -U0 "$1" "$2" -- . ':(exclude)HANDOFF.md' \
-    ':(exclude,glob)**/skills/p2s-coordinator/**' ':(exclude)skills-lock.json'
+  if [ ! -f "$T.skip" ]; then
+    : > "$T.skip"
+    for o in "$b"/*; do
+      case "${o##*/}" in '*'|"$mf"|done-"$mf") ;; done-*) cat "$o" >> "$T.skip" ;; *) sed 1,3d "$o" >> "$T.skip" ;; esac
+    done
+  fi
+  x=$1
+  y=$2
+  set -- . ':(exclude)HANDOFF.md' ':(exclude,glob)**/skills/p2s-coordinator/**' ':(exclude)skills-lock.json'
+  while IFS= read -r f; do set -- "$@" ":(exclude)$f"; done < "$T.skip"
+  git -c core.quotepath=off diff-tree -r -p -U0 "$x" "$y" -- "$@"
 }
 # diff 를 덩어리로 읽는 awk. 덩어리마다 hunk() 를 부른다: p 경로, hd 머리, at 줄 번호, mi 뺀 줄, pl 넣은 줄, body 원문
 reader='
@@ -329,6 +489,18 @@ case "$1" in
       brief < "$q"
     fi
     if [ "$1" = start ]; then
+      others > "$T.others"
+      if [ -s "$T.others" ]; then
+        echo "== 다른 에이전트가 작업 중. 이 파일들은 지금 고치지 않는다(\`git p2s wait <파일>\` 로 기다리거나, 피해서 하고 알린다) =="
+        while IFS= read -r o; do tell "$o"; done < "$T.others"
+      fi
+      # 이번에 고칠 수 있는 파일(scope)을 내 것으로 표시한다
+      if [ -f HANDOFF.md ] && grep -q '^mode: work' HANDOFF.md; then
+        tr -d '\r' < HANDOFF.md | sed -n 's/^scope: *//p' | tr ', ' '\n\n' | while IFS= read -r f; do
+          case "$f" in '') ;; *[./]*) rel "$f" ;; *) if [ -e "$f" ]; then rel "$f"; fi ;; esac
+        done > "$T.want"
+        if [ -s "$T.want" ]; then claim "$(tr -d '\r' < HANDOFF.md | sed -n 's/^todo: *//p' | head -n 1 | cut -c1-60)"; fi
+      fi
       if [ -n "$st" ]; then echo "== git status =="; printf '%s\n' "$st"; fi
       shift
       if [ -n "$(all_log | head -n 1)" ]; then echo "== 지난 결정(따른다) =="; show_log "$@"; fi
@@ -363,6 +535,8 @@ case "$1" in
       rm -f "$s/batch"
     fi
     rm -f "$m"
+    if [ -s "$T.skip" ]; then echo "다른 에이전트가 고치는 파일은 뺌: $(sort -u "$T.skip" | tr '\n' ' ')"; fi
+    free
     if [ -n "$fin" ]; then
       : > "$s/fin"
       todos '/^todo/' > "$s/left"
@@ -392,3 +566,4 @@ case "$1" in
     exit 0 ;;
 esac
 echo "$t" > "$v"
+rm -f "$T".* "$b"/done-* 2>/dev/null || true

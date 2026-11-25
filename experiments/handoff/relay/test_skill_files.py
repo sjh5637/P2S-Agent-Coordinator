@@ -25,7 +25,13 @@ class SkillFilesTest(unittest.TestCase):
         self.assertRegex(text, r"(?m)^description: .{20,}")
 
     def test_entry_is_short(self):
-        self.assertLessEqual(size("SKILL.md"), 1500)
+        # 1500B 에서 작업 중 표시(experiments/busy)를 넣느라 2800B. 이것만 하는 에이전트는 relay.md 를 읽지 않는다
+        self.assertLessEqual(size("SKILL.md"), 2800)
+
+    def test_busy_marks_are_in_the_entry(self):
+        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        for word in ("git p2s busy", "git p2s wait", "git p2s free", "작업 중 표시하고 해 줘", "다른 에이전트가 작업 중이야", "피해서 해 줘"):
+            self.assertIn(word, text)
 
     def test_relay_is_bounded(self):
         # 처음 정한 상한은 6000B. 검토에서 나온 안전 규칙(git 확인 절, 검토 모드)을 넣느라 7000B 로 올렸다.

@@ -41,7 +41,16 @@ class SkillFilesTest(unittest.TestCase):
         # 손수정 놓침 시험(experiments/user-edit): git p2s 로 찾기·기록을 넣느라 9200B.
         # 지난 기록(experiments/records): git p2s note·log 를 넣느라 10500B.
         # 계산기 실전 시험(experiments/calc-real) P1: 해 보지 않은 것(check)을 넣느라 11100B.
-        self.assertLessEqual(size("relay.md"), 11100)
+        # 옛 일지 옮기기(experiments/migrate): 넘길 때 6번을 옮기기 규칙으로 바꾸느라 11900B(넘길 때만 읽음).
+        self.assertLessEqual(size("relay.md"), 11900)
+
+    def test_old_journal_is_migrated(self):
+        # experiments/migrate: 이름만 바꾸면 DeepSeek 1/4 판이 결정 넷을 적지 않았다. 옮기기 규칙으로 8/8
+        relay = (SKILL / "relay.md").read_text(encoding="utf-8")
+        rule = re.search(r"(?ms)^6\. 지금 HANDOFF\.md 가 이 형식이 아니면.*?\n7\. ", relay).group(0)
+        for must in ("HANDOFF.old.md", "한 번만 끝까지 읽어", "날짜가 가장 새 것", "`todo:`", "`protect:`", "`git p2s note`", "`ask:`",
+                     "끝났다고 적힌 일은 옮기지 않는다", "풀어도 된다고 적힌 것은 넣지 않는다", "실명·연락처·키는 옮기지 않는다", "지우거나 고치지 않는다"):
+            self.assertIn(must, rule)
 
     def test_sender_asks_when_memory_lost(self):
         # /clear 뒤 넘기기 0/4: Claude 2/2 가 앞 세션의 파일 전부를 "파일 전체" 보호해 다음 일을 막았고,

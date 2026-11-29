@@ -88,6 +88,7 @@ p2s-coordinator 스킬이 보이는지만 알려 줘. 설치하거나 고치지 
 
 - **에이전트 더하기**: 방법 1 에 `universal` 과 새 이름을 적어 실행한다. 예: 나중에 Windsurf 를 더하면 `-a universal windsurf`. 스킬이 최신으로 갱신되고, 이미 있던 Claude 바로가기는 그대로다. 함께 쓰는 폴더를 읽는 에이전트(Cursor 등)는 더할 것이 없다.
 - **갱신**: 설치한 프로젝트마다 방법 1 을 `-a universal` 로 다시 실행한다. 바로가기인 에이전트도 모두 새 글을 본다.
+- **옛 스킬에서 바꾸기**: 이 프로젝트가 옛 스킬 `p2s-continue-work-in-other-agent` 를 쓰고 있었으면, 설치한 뒤 그 스킬 폴더(`.claude/skills/`, `.agents/skills/` 등)를 지운다. 둘 다 "넘길게"에 걸린다. 옛 일지 꼴의 `HANDOFF.md` 는 그대로 둔다. 처음 "넘길게" 때 `HANDOFF.old.md` 로 이름을 바꾸고, 남은 일·보호·결정·물을 것을 새 형식으로 옮긴다(`experiments/migrate/RESULTS.md`).
 - **삭제**: `npx -y skills@1.9.0 remove p2s-coordinator -y`. 내용이 빈 `skills-lock.json` 은 남는다. `HANDOFF.md`, `.p2s/`, `.git` 안의 `git p2s` 명령은 따로 남는다.
 - Node.js 를 못 쓰면 `skill/p2s-coordinator` 폴더를 쓰는 에이전트의 폴더마다 통째로 복사한다. 이때는 여러 벌이므로 갱신할 때도 모두 바꾼다.
 

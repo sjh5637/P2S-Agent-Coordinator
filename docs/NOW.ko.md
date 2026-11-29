@@ -22,6 +22,7 @@
 | "따로 따로" 방식 고르기 | 끝. main 에 있음 | `experiments/parallel/RESULTS.md` |
 | apart(따로 따로) | 끝. main 에 있음(2026-11-23 병합) | `skill/p2s-coordinator/apart.md`, `docs/specs/2026-11-22-p2s-apart-design.ko.md` |
 | 한 팀 | 실험 끝. **만들지 않는다**(사용자 결정 2026-11-23). 기능은 relay·apart 둘뿐 | `experiments/team/RESULTS.md` |
+| MCP 로도 묶기 | 시험 끝. **만들지 않는다**(사용자 결정 2026-11-29). 맞힘은 같고, 부를 때마다 도구 찾기 +1~2단계, 저렴한 모델이 이름·인자를 틀림 | `experiments/mcp/RESULTS.md` |
 
 ### relay 에서 알아낸 것
 

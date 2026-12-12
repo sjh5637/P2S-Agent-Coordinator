@@ -548,8 +548,8 @@ Coordinator의 첫 개선 목표는 사용자가 프로젝트 연결 과정을 �
 - [설치·프로젝트 연결 상세 안내](guides/installation-and-onboarding-explained.ko.md): 현재 절차와 사용자가 겪은 마찰을 설명한 선행 자료.
 - [JetBrains 설치 프롬프트](guides/jetbrains-ide-install-prompts.ko.md): 호스트 전환·단계별 중단 방식의 직접 근거.
 - [통합 onboarding 설계](specs/2026-09-13-guided-onboard-design.ko.md): setup·configure 결합 방향.
-- [안전한 onboarding·selftest 설계](specs/2026-09-16-safe-onboarding-and-selftest-design.ko.md): opt-in·상태·통합 계획 제안.
-- [안전한 onboarding 구현 계획](plans/2026-09-16-safe-onboarding-and-selftest.md): 구현 항목을 정리한 계획. 현재 구현 여부는 코드로 판단.
+- [안전한 onboarding·selftest 설계](../archive/old-design-docs/specs/2026-09-16-safe-onboarding-and-selftest-design.ko.md): opt-in·상태·통합 계획 제안.
+- [안전한 onboarding 구현 계획](../archive/old-design-docs/plans/2026-09-16-safe-onboarding-and-selftest.md): 구현 항목을 정리한 계획. 현재 구현 여부는 코드로 판단.
 - [CLI](../src/p2s_coord/cli.py): 현재 명령과 계획 출력.
 - [프로젝트 연결](../src/p2s_coord/setup_service.py): new·adopt·repair와 관리 지침 처리.
 - [정책 서비스](../src/p2s_coord/configuration_service.py): 후보·selection·readiness·교체 동작.

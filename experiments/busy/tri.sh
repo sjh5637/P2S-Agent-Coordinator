@@ -33,6 +33,11 @@ if [ "$mode" = con ]; then
   mkdir -p "$D/.agents/skills" "$D/.claude/skills"; cp -R "$SKILL" "$D/.agents/skills/"; cp -R "$SKILL" "$D/.claude/skills/"
   git -C "$D" -c "alias.s=!sh '$D/.agents/skills/p2s-coordinator/p2s-snap.sh'" s setup > /dev/null
 fi
+if [ -n "${LINE:-}" ]; then
+  # 설치 때 항상 읽히는 글(AGENTS.md: Codex·OpenCode, CLAUDE.md: Claude Code)
+  printf '%s\n' '다른 에이전트가 같은 폴더에서 일할 수 있다. 파일을 고치기 전에 `git p2s busy <고칠 파일들> "<할 일>"` 을 하고 나온 대로 한다(겹친다고 나오면 그 파일은 고치지 않고 `git p2s wait <파일>` 로 기다린 뒤 다시 읽는다). 다 하면 `git p2s free`.' > "$D/AGENTS.md"
+  cp "$D/AGENTS.md" "$D/CLAUDE.md"
+fi
 if [ "${CASE:-}" = stale ]; then
   # 25분 전에 표시만 남기고 멈춘 에이전트
   (cd "$D" && P2S_ME=ghost git p2s busy index.html style.css app.js "테마 버튼 넣기" > /dev/null)

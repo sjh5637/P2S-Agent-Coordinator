@@ -23,6 +23,10 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
 
 Windows 11 의 가짜 프로젝트에서 Claude Code, OpenCode(DeepSeek V4.1 Flash, GLM-5.3), Codex CLI 로 시험했다. 다른 에이전트는 설치돼도 잘 작동하지 않을 수 있다. 횟수와 결과는 `experiments/` 에 있다.
 
+## 라이선스
+
+[MIT](LICENSE)
+
 ## 폴더
 
 | 경로 | 내용 |

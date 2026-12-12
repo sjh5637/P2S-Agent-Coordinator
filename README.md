@@ -23,6 +23,10 @@ Pick the agents you use (see [skill/INSTALL.ko.md](skill/INSTALL.ko.md)), then r
 
 Tested with Claude Code, OpenCode (DeepSeek V4.1 Flash, GLM-5.3) and Codex CLI, on fake projects on Windows 11. Other agents may install but are untested. Results with counts are in `experiments/`. Docs are mostly Korean.
 
+## License
+
+[MIT](LICENSE)
+
 ## Layout
 
 | Path | What |

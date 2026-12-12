@@ -15,6 +15,8 @@
 # busy   = git p2s busy <파일들> "<할 일>"  지금 고칠 파일을 표시하고, 다른 에이전트와 겹치면 알린다. 파일 없이 부르면 누가 작업 중인지 보여 준다
 # wait   = git p2s wait <파일들> [초]  그 파일이 빌 때까지(기본 100초) 기다렸다가 내 것으로 표시한다
 # free   = 내 표시를 푼다(all 이면 모두). finish·record·clear 도 풀고, start 는 HANDOFF.md 의 scope 를 표시한다. 표시는 쌓지 않는다
+# busy-on  = 동시에 일시킬 때만. AGENTS.md·CLAUDE.md 에 '고치기 전에 busy' 한 줄(표시한 블록)을 더한다. 없으면 만들고, 있으면 그대로 두고 블록만 더한다
+# busy-off = 그 블록만 뺀다(우리가 만든 파일이 비면 지운다). 새로 연 대화부터 지킨다
 # HANDOFF.md 의 done 은 5줄을 넘거나 지워지면 지난 기록으로 옮긴다(user·note·log 말고 모두)
 # 기록은 프로젝트의 .p2s/ 에 둔다. 스스로 git 에서 빠진다. .git 에는 setup 말고는 쓰지 않는다(Codex 샌드박스가 막는다)
 set -e
@@ -258,6 +260,41 @@ case "$1" in
     else free; echo "내 작업 중 표시를 풂"; fi
     rm -f "$T".*
     exit 0 ;;
+  busy-on)
+    # 동시에 일시킬 때만: AGENTS.md(Codex·OpenCode)와 CLAUDE.md(Claude Code)에 한 줄을 더한다. 이미 있는 글은 그대로 두고 표시한 블록만 더한다
+    BS='<!-- p2s-busy:start -->'; BE='<!-- p2s-busy:end -->'
+    bl='다른 에이전트가 같은 폴더에서 일할 수 있다. 파일을 고치기 전에 `git p2s busy <고칠 파일들> "<할 일>"` 을 하고 나온 대로 한다(겹친다고 나오면 그 파일은 고치지 않고 `git p2s wait <파일>` 로 기다린 뒤 다시 읽는다). 다 하면 `git p2s free`.'
+    for f in AGENTS.md CLAUDE.md; do
+      if [ -L "$f" ]; then echo "건너뜀: $f 는 바로가기라 건드리지 않는다"; continue; fi
+      if [ ! -f "$f" ]; then
+        printf '%s\n%s\n%s\n' "$BS" "$bl" "$BE" > "$f"; echo "$f" >> "$s/busyfiles"; echo "만듦: $f"; continue
+      fi
+      if grep -qF "$BS" "$f"; then echo "이미 있음: $f"; continue; fi
+      e=$(printf '\n_'); e=${e%_}; if [ "$(tr -cd '\r' < "$f" | wc -c)" -gt 0 ]; then e=$(printf '\r\n_'); e=${e%_}; fi
+      if [ -s "$f" ] && [ -n "$(tail -c 1 "$f" | tr -d '\n')" ]; then printf '%s' "$e" >> "$f"; echo "$f" >> "$s/busynl"; fi
+      { printf '%s' "$e"; printf '%s%s' "$BS" "$e"; printf '%s%s' "$bl" "$e"; printf '%s%s' "$BE" "$e"; } >> "$f"
+      echo "더함: $f"
+    done
+    echo "켬. 이미 열려 있는 대화는 AGENTS.md·CLAUDE.md 를 다시 읽지 않으니 새로 연 대화부터 지킨다. 이 두 파일의 이 블록은 커밋하지 않는다. 끝나면 git p2s busy-off"
+    exit 0 ;;
+  busy-off)
+    BS='<!-- p2s-busy:start -->'; BE='<!-- p2s-busy:end -->'
+    for f in AGENTS.md CLAUDE.md; do
+      if [ -L "$f" ] || [ ! -f "$f" ] || ! grep -qF "$BS" "$f"; then continue; fi
+      awk -v BINMODE=3 -v S="$BS" -v E="$BE" '
+        index($0, S) { skip = 1; if (n > 0 && out[n] ~ /^\r?$/) n--; next }
+        skip && index($0, E) { skip = 0; next }
+        !skip { out[++n] = $0 }
+        END { for (i = 1; i <= n; i++) print out[i] }' "$f" > "$s/busy.tmp"
+      if grep -qxF "$f" "$s/busynl" 2>/dev/null; then
+        z=$(wc -c < "$s/busy.tmp"); head -c $((z - 1)) "$s/busy.tmp" > "$s/busy.tmp2"; mv "$s/busy.tmp2" "$s/busy.tmp"
+      fi
+      if grep -qxF "$f" "$s/busyfiles" 2>/dev/null && [ -z "$(tr -d ' \r\n\t' < "$s/busy.tmp")" ]; then rm -f "$f"; echo "지움: $f(우리가 만든 것)"
+      else cat "$s/busy.tmp" > "$f"; echo "블록만 뺌: $f"; fi
+    done
+    rm -f "$s/busy.tmp" "$s/busy.tmp2" "$s/busyfiles" "$s/busynl"
+    echo "껐다. 열려 있는 대화는 이미 읽었으니 그 대화에서는 계속 지킬 수 있다"
+    exit 0 ;;
   note)
     shift
     t=$(printf '%s ' "$@" | tr '\r\n\t' '   ' | sed 's/  */ /g; s/^ //; s/ $//')
@@ -287,7 +324,7 @@ case "$1" in
     show_log "$@"
     exit 0 ;;
   start|finish|find|record|user|clear) ;;
-  *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log|busy|wait|free" >&2; exit 2 ;;
+  *) echo "usage: git p2s setup|start|finish|find|record|user|clear|note|log|busy|wait|free|busy-on|busy-off" >&2; exit 2 ;;
 esac
 
 # start 가 보여 준 번호(todo[1]:)를 그대로 옮겨 적었으면 되돌린다
@@ -413,7 +450,13 @@ changed() {
   y=$2
   set -- . ':(exclude)HANDOFF.md' ':(exclude,glob)**/skills/p2s-coordinator/**' ':(exclude)skills-lock.json'
   while IFS= read -r f; do set -- "$@" ":(exclude)$f"; done < "$T.skip"
-  git -c core.quotepath=off diff-tree -r -p -U0 "$x" "$y" -- "$@"
+  # busy-on 이 더한 블록만 바뀐 AGENTS.md·CLAUDE.md 는 사용자 수정이 아니다(블록 밖이 바뀌었으면 그대로 보여 준다)
+  git -c core.quotepath=off diff-tree -r -p -U0 "$x" "$y" -- "$@" | awk -v BINMODE=3 '
+    function flush() { if (n > 0 && !(sec && !other)) printf "%s", buf; buf = ""; n = 0 }
+    /^diff --git / { flush(); n = 1; buf = $0 "\n"; sec = ($0 ~ / b\/(AGENTS|CLAUDE)\.md\r?$/); other = 0; next }
+    { buf = buf $0 "\n"; n++; l = $0; sub(/\r$/, "", l)
+      if (sec && l ~ /^[+-]/ && l !~ /^(\+\+\+|---)/) { t = substr(l, 2); if (t !~ /^[ \t]*$/ && t !~ /p2s-busy:(start|end)/ && t !~ /git p2s busy <고칠 파일들>/) other = 1 } }
+    END { flush() }'
 }
 # diff 를 덩어리로 읽는 awk. 덩어리마다 hunk() 를 부른다: p 경로, hd 머리, at 줄 번호, mi 뺀 줄, pl 넣은 줄, body 원문
 reader='

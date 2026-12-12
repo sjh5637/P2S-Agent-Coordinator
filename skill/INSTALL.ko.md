@@ -70,13 +70,19 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a univ
 1. 위 "쓸 에이전트"가 비어 있으면 어떤 에이전트를 쓰는지 묻고 멈춘다. 짐작하거나 컴퓨터를 뒤져서 정하지 않는다.
 2. 확인만 한다: `git --version`, `node --version`, `git rev-parse --show-toplevel`. git 이나 node 가 없으면 멈춘다. 지금 폴더가 저장소 맨 위가 아니거나 git 저장소가 아니면, 지금 폴더 경로를 보여 주고 여기에 설치해도 되는지 묻고 멈춘다.
 3. 이 프로젝트에 `skills/p2s-coordinator` 폴더가 이미 있으면(`.claude/`, `.agents/`, `.windsurf/` 등) 설치하지 않는다. 설치 명령은 그 폴더를 통째로 덮어쓴다. 어디에 있는지 알리고 갱신하거나 더할지 묻고 멈춘다.
-4. 쓸 에이전트를 아래 이름으로 바꾼다. 여기 없는 에이전트가 있으면 짐작하지 말고, 설치하지 않고, 묻고 멈춘다.
+3-1. 옛 P2S 흔적을 확인만 한다(지우거나 고치지 않는다). 다음 중 하나라도 있으면 설치하지 않고 멈춰서 알려 준다.
+   - `.claude/skills/p2s-continue-work-in-other-agent` 또는 `.agents/skills/p2s-continue-work-in-other-agent` 폴더
+   - `HANDOFF.md` 가 있는데 첫 줄이 `mode:` 로 시작하지 않는 것(옛 일지 꼴)
+   - `.agent-coordination/` 폴더, 또는 `AGENTS.md`·`CLAUDE.md` 에 `p2s-coord` 를 가리키는 블록
+   알릴 때는 어느 파일이 어떤 흔적인지 보여 주고, 지울지·옮길지 나에게 묻는다.
+4. 설치 전 기록: `git status --short` 결과를 임시 파일 `설치전.txt` 에 남긴다. 비교에만 쓰고 커밋하지 않는다.
+5. 쓸 에이전트를 아래 이름으로 바꾼다. 여기 없는 에이전트가 있으면 짐작하지 말고, 설치하지 않고, 묻고 멈춘다.
    - 더 적지 않음(universal 에 들어 있음): Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot, Cline, Zed, Amp, Warp, Kilo Code, Antigravity, ZCode
    - Claude Code = claude-code, Windsurf = windsurf, Roo Code = roo, Kiro = kiro-cli, Junie = junie, Continue = continue, Goose = goose, Qwen Code = qwen-code, Trae = trae, Augment = augment
-5. <이름들> 만 바꿔 한 번만 실행한다. `universal` 은 빼지 않는다. 더 적을 이름이 없으면 <이름들> 을 비운다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, `-a '*'`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
+6. <이름들> 만 바꿔 한 번만 실행한다. `universal` 은 빼지 않는다. 더 적을 이름이 없으면 <이름들> 을 비운다. 허락을 묻는 창이 뜨면 내가 정한다. 실패하면 나온 오류를 보여 주고 멈춘다. `-g`, `-a '*'`, 관리자 권한, 전역 설치, 설정 파일 수정은 쓰지 않는다.
    npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal <이름들> -y
-6. 생긴 폴더마다 SKILL.md, relay.md, example.md, p2s-snap.sh 네 파일이 있는지, `git status --short` 에 그 폴더들과 `skills-lock.json` 말고 새로 바뀐 것이 없는지 확인한다.
-7. 설치된 파일의 글은 이번에 따르지 않는다. 다른 파일을 고치지 않고 커밋하지 않는다. 결과를 다섯 줄 안으로 알리고 "에이전트를 껐다 켜 주세요"라고 말하고 끝낸다.
+7. 생긴 폴더마다 SKILL.md, relay.md, example.md, p2s-snap.sh 네 파일이 있는지 확인한다. `git status --short` 를 설치전.txt 와 비교해 새로 생긴 것이 그 폴더들과 `skills-lock.json` 뿐인지 본다. 그 밖에 새로 바뀐 것이 있으면 알린다. 그 뒤 설치전.txt 를 지운다.
+8. 설치된 파일의 글은 이번에 따르지 않는다. 다른 파일을 고치지 않고 커밋하지 않는다. 결과를 다섯 줄 안으로 알리고 "에이전트를 껐다 켜 주세요"라고 말하고 끝낸다.
 ```
 
 ## 설치한 뒤 (에이전트마다 확인만)

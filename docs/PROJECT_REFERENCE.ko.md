@@ -957,4 +957,4 @@ CLI 옵션을 바꾸면 parser·handler·CLI tests·한영 가이드·스킬 예
 | 오류별 exit code는 | [errors.py](../src/p2s_coord/errors.py) |
 | 설치 안전성과 배포는 | [install.ps1](../scripts/install.ps1), [P2S.Install.psm1](../scripts/P2S.Install.psm1), [uninstall.ps1](../scripts/uninstall.ps1) |
 
-사용 순서는 [한글 README](../README.ko.md), [설치 직후 첫 사용 가이드](guides/first-use-after-install.ko.md), [JetBrains 설치 프롬프트](guides/jetbrains-ide-install-prompts.ko.md)를 함께 참고한다. 시점별 설계는 [최초 한글 설계](specs/2026-08-31-p2s-agent-coordination-design.ko.md), [안전한 온보딩·selftest 설계](specs/2026-09-16-safe-onboarding-and-selftest-design.ko.md)에 남아 있다.
+사용 순서는 [한글 README](../README.ko.md), [설치 직후 첫 사용 가이드](guides/first-use-after-install.ko.md), [JetBrains 설치 프롬프트](guides/jetbrains-ide-install-prompts.ko.md)를 함께 참고한다. 시점별 설계는 [최초 한글 설계](specs/2026-08-31-p2s-agent-coordination-design.ko.md), [안전한 온보딩·selftest 설계](../archive/old-design-docs/specs/2026-09-16-safe-onboarding-and-selftest-design.ko.md)에 남아 있다.

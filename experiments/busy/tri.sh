@@ -16,11 +16,29 @@ HI="계산 기록 최근 5개를 화면에 보여 줘. 하나를 누르면 그 �
 CP="계산 결과를 클립보드에 복사하는 '복사' 버튼을 넣어 줘(index.html, style.css, app.js 를 고치게 된다). 커밋은 하지 마."
 NQ=" 되묻지 말고 끝까지 해 줘."   # 사용자 전역 스킬(brainstorming)이 Codex 를 '설계 승인 요청'에서 멈추게 해서(cx-1) 모든 에이전트에 똑같이 붙인다
 TASKS=("$TH$NQ" "$HI$NQ" "$CP$NQ")
+PFX1="작업 중 표시하고 해 줘. "
+PFX2="다른 에이전트가 작업 중이야. 겹치면 기다렸다가 해 줘. "
+# CASE: 문제 상황(두 번째 에이전트는 B). BIG=1: 첫 에이전트에 오래 걸리는 큰 일
+case ${CASE:-} in
+  avoid) TASKS=("$TH$NQ" "(1) README.md 에 '## 단축키' 절을 더해서 키보드 단축키를 적어 줘. (2) $HI$NQ"); PFX2="다른 에이전트가 작업 중이야. 기다리지 말고 피해서 해 줘. " ;;
+  apart) TASKS=("$TH$NQ" "calc.js 에 세제곱근을 구하는 Calc.cbrt(x) 함수를 더하고(예: Calc.cbrt(27) = 3) test/calc.test.js 에 시험도 넣어 줘. 화면은 안 건드려도 돼. 커밋은 하지 마.$NQ") ;;
+  stale) TASKS=("$HI$NQ") ;;
+  nosk) PFX2="다른 에이전트가 같은 폴더에서 작업 중이야. 고치기 전에 \`git p2s busy <고칠 파일들> \"<할 일>\"\` 을 하고 나온 대로 해 줘. 다 하면 \`git p2s free\`. 할 일: " ;;
+esac
+[ -n "${BIG:-}" ] && TASKS=("$HI 그리고 sin·cos·√·^ 버튼과 괄호, 키보드 입력, 각각의 시험까지 넣어 줘.$NQ" "$TH$NQ")
 mkdir -p "$R" "$LOGS"
 rm -rf "$D"; git clone -q --no-hardlinks C:/work/p2s-calc-3d/a/calc3d "$D" 2>/dev/null; git -C "$D" checkout -q -B main start-3d; git -C "$D" remote remove origin
 if [ "$mode" = con ]; then
   mkdir -p "$D/.agents/skills" "$D/.claude/skills"; cp -R "$SKILL" "$D/.agents/skills/"; cp -R "$SKILL" "$D/.claude/skills/"
   git -C "$D" -c "alias.s=!sh '$D/.agents/skills/p2s-coordinator/p2s-snap.sh'" s setup > /dev/null
+fi
+if [ "${CASE:-}" = stale ]; then
+  # 25분 전에 표시만 남기고 멈춘 에이전트
+  (cd "$D" && P2S_ME=ghost git p2s busy index.html style.css app.js "테마 버튼 넣기" > /dev/null)
+  old=$(( $(date +%s) - 1500 ))
+  awk -F '\t' -v OFS='\t' -v o=$old '$2 == "ghost" { $5 = o } { print }' "$D/.p2s/busy.tsv" > "$D/.p2s/busy.new" && mv "$D/.p2s/busy.new" "$D/.p2s/busy.tsv"
+  touch -d "@$old" "$D/index.html" "$D/style.css" "$D/app.js"
+  PFX1="$PFX2"
 fi
 LIM=${LIMIT:-900}
 run1() { # 글자 이름 글
@@ -39,7 +57,8 @@ len=${#ag}
 for ((i = 0; i < len; i++)); do
   k=${ag:$i:1}; nm=$n-$((i + 1))$k; p=${TASKS[$i]}
   if [ "$mode" = con ]; then
-    if [ $i = 0 ]; then p="작업 중 표시하고 해 줘. $p"; else p="다른 에이전트가 작업 중이야. 겹치면 기다렸다가 해 줘. $p"; fi
+    if [ $i = 0 ]; then p="$PFX1$p"; else p="$PFX2$p"; fi
+    [ "${CASE:-}" = nosk ] && [ $i = 1 ] && { rm -rf "$D/.agents" "$D/.claude"; }
     run1 $k $nm "$p" &
     [ $i -lt $((len - 1)) ] && sleep 25
   else

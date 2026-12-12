@@ -25,6 +25,7 @@ case ${CASE:-} in
   stale) TASKS=("$HI$NQ") ;;
   nosk) PFX2="다른 에이전트가 같은 폴더에서 작업 중이야. 고치기 전에 \`git p2s busy <고칠 파일들> \"<할 일>\"\` 을 하고 나온 대로 해 줘. 다 하면 \`git p2s free\`. 할 일: " ;;
 esac
+[ -n "${AUTO:-}" ] && { PFX1=""; PFX2=""; }   # 설치만 하고 아무 말도 안 붙인다(자동으로 되나)
 [ -n "${BIG:-}" ] && TASKS=("$HI 그리고 sin·cos·√·^ 버튼과 괄호, 키보드 입력, 각각의 시험까지 넣어 줘.$NQ" "$TH$NQ")
 mkdir -p "$R" "$LOGS"
 rm -rf "$D"; git clone -q --no-hardlinks C:/work/p2s-calc-3d/a/calc3d "$D" 2>/dev/null; git -C "$D" checkout -q -B main start-3d; git -C "$D" remote remove origin

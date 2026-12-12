@@ -112,11 +112,12 @@ for meta in sorted(glob.glob(str(R / (want + "*.meta")))):
         nm, k, t0, t1 = line.split()
         ag.append((nm, k, float(t0), float(t1)))
     ag.sort(key=lambda x: x[0])
-    ev, calls, tk = [], {"busy": 0, "wait": 0, "free": 0}, []
+    ev, calls, tk, pb = [], {"busy": 0, "wait": 0, "free": 0}, [], []
     for nm, k, t0, t1 in ag:
         log = str(R / "logs" / (nm + ".log"))
         e, c = edits(k, log)
         ev.append(e)
+        pb.append(c["busy"])
         for key in calls:
             calls[key] += c[key]
         total, p2s = tokens(k, log)
@@ -134,7 +135,7 @@ for meta in sorted(glob.glob(str(R / (want + "*.meta")))):
     left = len([x for x in (d / ".p2s" / "busy.tsv").read_text(encoding="utf-8").splitlines() if x.strip()]) if (d / ".p2s" / "busy.tsv").exists() else 0
     ok = theme and hist and base and test and (cp is not False)
     rows.append((n, ok, len(m), wall, sum(w for w, _ in tk), sum(q for _, q in tk)))
-    per = " ".join(f"{a[1]}:{a[3] - a[2]:.0f}s/{w / 1000:,.0f}k" for a, (w, _) in zip(ag, tk))
+    per = " ".join(f"{a[1]}:{a[3] - a[2]:.0f}s/{w / 1000:,.0f}k/busy{b}" for a, (w, _), b in zip(ag, tk, pb))
     print(f"{n:10} 테마 {'O' if theme else 'X'} 기록 {'O' if hist else 'X'} 나머지 {'O' if base and test else 'X'}"
           + (f" 복사 {'O' if cp else 'X'}" if cp is not None else "") + f" 섞임 {m or '-'} 전체 {wall:.0f}s 무게 {sum(w for w, _ in tk) / 1000:,.0f}k "
           f"[{per}] 표시 {calls['busy']} 기다림 {calls['wait']} 풀기 {calls['free']} 남은 표시 {left}"

@@ -218,3 +218,22 @@
 - `busy-on` 으로 넣은 블록을 Codex 가 읽는지(위).
 - 사용자의 긴 `AGENTS.md` 끝에 블록이 묻히는지, `AGENTS.md`·`CLAUDE.md` 를 커밋하는 사용자가 실수로 블록을 커밋하는 일(`busy-off` 를 잊을 때).
 - Mac·Linux 의 `awk`·`head -c`(Windows Git Bash 에서만 확인).
+
+### `busy-on` 으로 넣은 블록을 Codex 가 읽나 (한도가 풀린 뒤 다시, 2026-12-12 저녁)
+
+Codex 가 낀 8판(`bonx-`, 3판씩 동시)과, 환경 탓을 가리려고 한 번에 한 판씩 돌린 3판(`bony-`).
+
+| | 결과 |
+|---|---|
+| Codex 가 `git p2s busy` 를 부름 | 셸이 한 번이라도 돌아간 10판 모두(`bonx` 8/8, `bony` 2/2). 셸이 아예 안 돌아간 1판(`bony-cx-1`) 제외 |
+| Codex 가 "작업 표시에 따라 기다림"을 말함 | 여러 판(`bonx-ox-2`, `bonx-cxo-1` 등), 기다린 뒤 다시 읽고 이어서 함 |
+| 같은 파일을 번갈아 고침 | 0/11 |
+| Codex 가 자기 일을 끝냄 | 3/11(`bonx-cxo-1`, `bonx-ox-2`, `bony-ox-1`) |
+
+일을 못 끝낸 8판의 까닭(Codex 쪽 환경 문제가 큼):
+- Codex 의 Windows 셸 도우미가 `Failed to create unified exec process: orchestrator_helper_exit_nonzero / launch_canceled` 로 계속 실패했다(판당 2~14번). `bony-cx-1` 은 셸이 한 번도 안 돌아가 일을 시작하지 못했다. 이날 앞선 Codex 시험(수작업 한 줄 22/22, 문제 상황 등)에서는 없던 일이고, 한도가 풀린 뒤에 생겼다.
+- 15분 제한에 걸려 죽은 에이전트의 표시가 남아(`bonx-cx-1` 남은 표시 5) 상대가 규칙대로 건드리지 않고 기다리다 포기했다(`bonx-xo-1`).
+- 한 판(`bonx-xo-2`)은 `.p2s/t….want: Permission denied` 로 `busy` 자체가 실패했다. 원인은 못 찾았다.
+- `bony-xo-1` 은 OpenCode 가 만든 기록의 '기록 지우기'가 동작하지 않았다(표시와 무관한 DeepSeek 결함).
+
+판정: Codex 가 블록을 읽고 표시·기다림·풀기를 하는 것은 확인했다. 그러나 이날 이 컴퓨터의 Codex 셸이 불안정해 "끝까지 됨"은 판단할 수 없다. 한 번 더 돌려 볼 일(Codex 셸이 멀쩡할 때).

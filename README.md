@@ -34,4 +34,4 @@ Tested with Claude Code, OpenCode (DeepSeek V4.1 Flash, GLM-5.3) and Codex CLI, 
 | `skill/` | the skill and its install guide |
 | `experiments/` | test scripts and results |
 | `docs/` | design notes |
-| `backup/`, `archive/`, `research/` | earlier code and notes, kept for reference; not the current product |
+| `backup/`, `research/` | earlier code and notes, kept for reference; not the current product |

@@ -427,7 +427,5 @@ flowchart TD
 - [doctor](../../src/p2s_coord/doctor.py), [selftest](../../src/p2s_coord/selftest.py)
 - [기존 설치 직후 안내](first-use-after-install.ko.md), [기존 JetBrains 설치 프롬프트](jetbrains-ide-install-prompts.ko.md)
 - [통합 onboard 설계](../specs/2026-09-13-guided-onboard-design.ko.md)
-- [안전한 onboarding·selftest 설계](../../archive/old-design-docs/specs/2026-09-16-safe-onboarding-and-selftest-design.ko.md)
-- [해당 구현 계획](../../archive/old-design-docs/plans/2026-09-16-safe-onboarding-and-selftest.md)
 
 이번 문서 작성은 계정 설치나 실제 프로젝트 연결을 실행하지 않았다. 현재 소스에 대한 명령·예시 형식·문서 링크 검증과, PC 설치 성공 및 제품 전체 테스트 통과는 별개의 주장이다.

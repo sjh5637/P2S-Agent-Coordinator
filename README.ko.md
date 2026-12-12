@@ -34,4 +34,4 @@ Windows 11 의 가짜 프로젝트에서 Claude Code, OpenCode(DeepSeek V4.1 Fla
 | `skill/` | 스킬과 설치 안내 |
 | `experiments/` | 시험 스크립트와 결과 |
 | `docs/` | 설계 메모 |
-| `backup/`, `archive/`, `research/` | 이전 코드와 기록. 지금 만드는 것이 아니다 |
+| `backup/`, `research/` | 이전 코드와 기록. 지금 만드는 것이 아니다 |

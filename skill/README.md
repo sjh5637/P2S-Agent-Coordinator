@@ -1,4 +1,4 @@
-# p2s-coordinator
+# p2s-agents-coordinator
 
 한 에이전트가 하던 일을 다른 에이전트(또는 새 세션)가 이어받을 때, 앞사람이나 사용자가 일부러 해 둔 것을 되돌리지 않게 하는 스킬이다.
 
@@ -27,19 +27,19 @@
 프로젝트 맨 위 폴더에서 실행한다. Git 과 Node.js 가 필요하다.
 
 ```text
-npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-agents-coordinator -a universal claude-code -y
 ```
 
 - **시험한 에이전트는 Claude Code, OpenCode(DeepSeek, z.ai GLM-5.3), Codex 다(Codex 는 일부만). 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 무엇까지 확인했는지는 [INSTALL.ko.md](INSTALL.ko.md) 의 표에 있다.
 - `universal` 은 Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot 등이 함께 쓰는 폴더다. 늘 적는다. Claude Code(`claude-code`), Windsurf(`windsurf`)처럼 자기 폴더를 쓰는 에이전트만 이름을 더한다. 안 쓰는 것은 뺀다.
-- `-s p2s-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
-- 파일은 `.agents/skills/p2s-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
+- `-s p2s-agents-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
+- 파일은 `.agents/skills/p2s-agents-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-agents-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
 - 설치 뒤 에이전트를 껐다 켠다. 갱신은 같은 명령을 다시 실행한다. 나중에 에이전트를 더할 때도 `universal` 을 함께 적는다(빼면 두 벌로 갈라진다).
-- 지우기: `npx -y skills remove p2s-coordinator -y`
+- 지우기: `npx -y skills remove p2s-agents-coordinator -y`
 - 모든 프로젝트에서 쓰려면 끝에 `-g` 를 붙인다. 흔한 말("이어서 해")에 다른 프로젝트에서도 반응할 수 있어 기본으로 권하지 않는다.
-- Node.js 를 못 쓰면 `p2s-coordinator` 폴더를 `.agents/skills/` 와 `.claude/skills/` 두 곳에 통째로 복사한다.
+- Node.js 를 못 쓰면 `p2s-agents-coordinator` 폴더를 `.agents/skills/` 와 `.claude/skills/` 두 곳에 통째로 복사한다.
 
-처음 "넘길게"를 할 때 이 컴퓨터의 `.git/info/exclude` 에 `**/skills/p2s-coordinator` 한 줄을 더한다. 설치한 스킬이 커밋에 섞이지 않게 하려는 것이다. `skills-lock.json` 은 다른 스킬도 적히는 파일이라 건드리지 않는다.
+처음 "넘길게"를 할 때 이 컴퓨터의 `.git/info/exclude` 에 `**/skills/p2s-agents-coordinator` 한 줄을 더한다. 설치한 스킬이 커밋에 섞이지 않게 하려는 것이다. `skills-lock.json` 은 다른 스킬도 적히는 파일이라 건드리지 않는다.
 
 받는 쪽 에이전트에는 스킬이 없어도 된다. 넘길 때 나오는 시작 지시문에 규칙이 들어 있다("검토만 해 달라"도 들어 있다).
 다만 스킬이 없는 받는 쪽은 일을 끝낸 뒤 `HANDOFF.md` 를 고쳐 두지 않는다(끝낸 일이 `todo:` 에 그대로 남는다). 계속 주고받을 거면 양쪽에 다 놓는 편이 낫다.

@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-`p2s-coordinator` 는 글로만 된 가벼운 에이전트 스킬이다. Claude Code, Codex, OpenCode 가 한 프로젝트에서 서로의 일을 되돌리지 않고 일하게 돕는다.
+`p2s-agents-coordinator` 는 글로만 된 가벼운 에이전트 스킬이다. Claude Code, Codex, OpenCode 가 한 프로젝트에서 서로의 일을 되돌리지 않고 일하게 돕는다.
 
 - **이어달리기.** 한도가 차서 다른 에이전트가 이어받을 때, 사용자나 앞사람이 일부러 고친 것을 그대로 둔다. 넘기는 글(`HANDOFF.md`)은 한 장이고 매번 덮어써서 커지지 않는다.
 - **작업 중 표시.** 같은 폴더에서 에이전트 여럿이 동시에 일할 때, 고치는 파일에 표시를 하고 다른 쪽은 건너뛰거나 기다린다. 끝나면 표시를 지운다. 기록이 아니라 지금 상태만 담는 표다.
@@ -14,7 +14,7 @@
 프로젝트 맨 위 폴더에서 실행한다.
 
 ```text
-npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-agents-coordinator -a universal claude-code -y
 ```
 
 쓰는 에이전트를 고르는 법은 [skill/INSTALL.ko.md](skill/INSTALL.ko.md), 쓰는 말과 동작은 [skill/README.md](skill/README.md) 에 있다. 설치한 뒤 에이전트를 껐다 켠다.

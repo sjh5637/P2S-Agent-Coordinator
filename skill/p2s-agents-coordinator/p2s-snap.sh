@@ -25,7 +25,7 @@ if [ "$1" = setup ]; then
   if { [ "$0" -ef "$c/p2s-snap.sh" ] || cp "$0" "$c/p2s-snap.sh"; } 2>/dev/null &&
      git config alias.p2s '!sh "$(git rev-parse --git-common-dir)/p2s-snap.sh"' 2>/dev/null; then
     # 프로젝트에 설치한 이 스킬이 커밋에 섞이지 않게 한다(이 컴퓨터의 .git 에만 적는다)
-    x='**/skills/p2s-coordinator'
+    x='**/skills/p2s-agents-coordinator'
     mkdir -p "$c/info"
     if ! grep -qxF "$x" "$c/info/exclude" 2>/dev/null; then printf '\n%s\n' "$x" >> "$c/info/exclude"; fi
     echo "git p2s 준비됨"
@@ -448,7 +448,7 @@ changed() {
   fi
   x=$1
   y=$2
-  set -- . ':(exclude)HANDOFF.md' ':(exclude,glob)**/skills/p2s-coordinator/**' ':(exclude)skills-lock.json'
+  set -- . ':(exclude)HANDOFF.md' ':(exclude,glob)**/skills/p2s-agents-coordinator/**' ':(exclude)skills-lock.json'
   while IFS= read -r f; do set -- "$@" ":(exclude)$f"; done < "$T.skip"
   # busy-on 이 더한 블록만 바뀐 AGENTS.md·CLAUDE.md 는 사용자 수정이 아니다(블록 밖이 바뀌었으면 그대로 보여 준다)
   git -c core.quotepath=off diff-tree -r -p -U0 "$x" "$y" -- "$@" | awk -v BINMODE=3 '

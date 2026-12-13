@@ -2,7 +2,7 @@
 
 [한국어](README.ko.md)
 
-`p2s-coordinator` is a small, text-only agent skill. It helps coding agents (Claude Code, Codex, OpenCode) work on the same project without undoing each other's work.
+`p2s-agents-coordinator` is a small, text-only agent skill. It helps coding agents (Claude Code, Codex, OpenCode) work on the same project without undoing each other's work.
 
 - **Hand-off (relay).** When one agent hits a limit and another takes over, the new agent keeps what you or the previous agent changed on purpose. The hand-off note (`HANDOFF.md`) is one page, rewritten each time, so it never grows.
 - **Busy marks.** When several agents work in the same folder at once, each marks the files it is editing, the others skip or wait, and the mark is removed when done. It is a short-lived state table, not a log.
@@ -14,7 +14,7 @@ No installer, no server, no database. You need `git`; Node.js is only for the on
 Run in the top folder of your project:
 
 ```text
-npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-coordinator -a universal claude-code -y
+npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-agents-coordinator -a universal claude-code -y
 ```
 
 Pick the agents you use (see [skill/INSTALL.ko.md](skill/INSTALL.ko.md)), then restart them. Usage is in [skill/README.md](skill/README.md).

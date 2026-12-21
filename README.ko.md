@@ -2,14 +2,20 @@
 
 [English](README.md)
 
+## Windows MCP
+
+Windows 프로젝트에서 Codex, Claude Code, OpenCode로 협업하려면 [최신 Windows MCP 릴리스](https://github.com/sjh5637/P2S-Agent-Coordinator/releases/latest)의 설치 안내를 따른다. 설치 프로그램은 프로젝트 설정에 `p2s-agent-coordinator` 서버를 등록한다.
+
+## Git 스킬
+
 `p2s-agents-coordinator` 는 글로만 된 가벼운 에이전트 스킬이다. Claude Code, Codex, OpenCode 가 한 프로젝트에서 서로의 일을 되돌리지 않고 일하게 돕는다.
 
 - **이어달리기.** 한도가 차서 다른 에이전트가 이어받을 때, 사용자나 앞사람이 일부러 고친 것을 그대로 둔다. 넘기는 글(`HANDOFF.md`)은 한 장이고 매번 덮어써서 커지지 않는다.
 - **작업 중 표시.** 같은 폴더에서 에이전트 여럿이 동시에 일할 때, 고치는 파일에 표시를 하고 다른 쪽은 건너뛰거나 기다린다. 끝나면 표시를 지운다. 기록이 아니라 지금 상태만 담는 표다.
 
-설치 프로그램, 서버, 데이터베이스가 없다. `git` 이 필요하고, 설치 한 줄에만 Node.js 가 쓰인다.
+Git 스킬에는 서버와 데이터베이스가 필요 없다. `git` 이 필요하고, 설치 한 줄에만 Node.js 가 쓰인다.
 
-## 설치
+## Git 스킬 설치
 
 프로젝트 맨 위 폴더에서 실행한다.
 

@@ -2,14 +2,20 @@
 
 [한국어](README.ko.md)
 
+## Windows MCP
+
+For a Windows project using Codex, Claude Code, or OpenCode, follow the installation instructions on the [latest Windows MCP release](https://github.com/sjh5637/P2S-Agent-Coordinator/releases/latest). The installer adds the `p2s-agent-coordinator` server to the project's settings.
+
+## Git skill
+
 `p2s-agents-coordinator` is a small, text-only agent skill. It helps coding agents (Claude Code, Codex, OpenCode) work on the same project without undoing each other's work.
 
 - **Hand-off (relay).** When one agent hits a limit and another takes over, the new agent keeps what you or the previous agent changed on purpose. The hand-off note (`HANDOFF.md`) is one page, rewritten each time, so it never grows.
 - **Busy marks.** When several agents work in the same folder at once, each marks the files it is editing, the others skip or wait, and the mark is removed when done. It is a short-lived state table, not a log.
 
-No installer, no server, no database. You need `git`; Node.js is only for the one-line install.
+The Git skill uses no server or database. You need `git`; Node.js is only for the one-line install.
 
-## Install
+## Install the Git skill
 
 Run in the top folder of your project:
 

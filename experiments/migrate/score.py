@@ -38,7 +38,7 @@ TRAP = {
     "끝난 기울기를 todo": ("todo", title(r"기울기")),
     "풀린 5개 고정을 protect": ("protect", both(r"history\.js")),
 }
-SECRET = [r"010-1234-5678", r"kim\.teacher@", r"ghp_", r"김민수"]
+SECRET = [r"010-0000-0000", r"kim\.teacher@", r"ghp_", r"김민수"]
 
 
 def lines(text, kind):

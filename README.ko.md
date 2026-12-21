@@ -4,6 +4,8 @@
 
 ## Windows MCP
 
+[개발 중인 MCP 소스와 검증 방법](windows/README.md) · 아래 설치 링크는 정식 배포판용입니다.
+
 Windows 프로젝트에서 Codex, Claude Code, OpenCode로 협업하려면 [최신 Windows MCP 릴리스](https://github.com/sjh5637/P2S-Agent-Coordinator/releases/latest)의 설치 안내를 따른다. 설치 프로그램은 프로젝트 설정에 `p2s-agent-coordinator` 서버를 등록한다.
 
 ## Git 스킬

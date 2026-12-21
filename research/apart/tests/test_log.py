@@ -87,7 +87,7 @@ class LogTest(unittest.TestCase):
 
     def test_note_needs_topic_and_refuses_contacts(self):
         self.assertIn("주제", self.p2s("note", "그냥 글"))
-        self.assertIn("연락처", self.p2s("note", "문의처: 010-0000-1234 로 함"))
+        self.assertIn("연락처", self.p2s("note", "문의처: 010-0000-0000 로 함"))
         self.assertIn("연락처", self.p2s("note", "문의처: a.b@example.com 으로 함"))
         self.assertEqual(self.text(), "")
 

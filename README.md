@@ -4,6 +4,8 @@
 
 ## Windows MCP
 
+[Development source and regression test](windows/README.md) · The installer below uses the published release.
+
 For a Windows project using Codex, Claude Code, or OpenCode, follow the installation instructions on the [latest Windows MCP release](https://github.com/sjh5637/P2S-Agent-Coordinator/releases/latest). The installer adds the `p2s-agent-coordinator` server to the project's settings.
 
 ## Git skill

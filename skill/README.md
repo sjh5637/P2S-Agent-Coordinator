@@ -32,7 +32,7 @@ npx -y skills@1.9.0 add sjh5637/P2S-Agent-Coordinator -s p2s-agents-coordinator 
 
 - **시험한 에이전트는 Claude Code, OpenCode(DeepSeek, z.ai GLM-5.3), Codex 다(Codex 는 일부만). 다른 에이전트는 설치되더라도 잘 작동하지 않을 수 있다.** 무엇까지 확인했는지는 [INSTALL.ko.md](INSTALL.ko.md) 의 표에 있다.
 - `universal` 은 Codex, OpenCode, Cursor, Gemini CLI, GitHub Copilot 등이 함께 쓰는 폴더다. 늘 적는다. Claude Code(`claude-code`), Windsurf(`windsurf`)처럼 자기 폴더를 쓰는 에이전트만 이름을 더한다. 안 쓰는 것은 뺀다.
-- `-s p2s-agents-coordinator` 를 꼭 넣는다. 이 저장소의 `backup/` 에 있는 옛 스킬까지 7개가 나오기 때문이다.
+- 설치할 스킬을 `-s p2s-agents-coordinator`로 지정한다.
 - 파일은 `.agents/skills/p2s-agents-coordinator/` 에 한 벌만 생기고 `.claude/skills/p2s-agents-coordinator` 는 그것을 가리킨다. Codex 와 OpenCode 는 앞의 것, Claude Code 는 뒤의 것을 읽는다.
 - 설치 뒤 에이전트를 껐다 켠다. 갱신은 같은 명령을 다시 실행한다. 나중에 에이전트를 더할 때도 `universal` 을 함께 적는다(빼면 두 벌로 갈라진다).
 - 지우기: `npx -y skills remove p2s-agents-coordinator -y`
